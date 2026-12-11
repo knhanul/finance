@@ -1,0 +1,25 @@
+@import "tailwindcss";
+
+/* 한국 금융시장 관례: 상승 빨강, 하락 파랑. 색상 외에 ▲▼ 기호를 함께 쓴다. */
+@theme {
+  --color-paper: #fbfaf7;
+  --color-ink: #1c1c1a;
+  --color-muted: #6b6a65;
+  --color-line: #e4e1d8;
+  --color-accent: #1f4e79;
+  --color-up: #c62828;
+  --color-down: #1565c0;
+  --color-ok: #2e7d32;
+  --color-warn: #b26a00;
+  --font-sans: "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
+  --font-serif: "Noto Serif KR", "AppleMyungjo", "Batang", Georgia, serif;
+}
+
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  word-break: keep-all;
+}
+
+table { border-collapse: collapse; }

@@ -106,7 +106,8 @@ _PBKDF2_ITER = 390_000
 def hash_password(password: str, *, salt: bytes | None = None) -> str:
     salt = salt or secrets.token_bytes(16)
     dk = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, _PBKDF2_ITER)
-    return "pbkdf2_sha256${}${}${}".format(
+    # '$' 구분자는 셸·Docker Compose .env 변수 치환에 깨지므로 ':' 를 사용한다.
+    return "pbkdf2_sha256:{}:{}:{}".format(
         _PBKDF2_ITER,
         base64.b64encode(salt).decode(),
         base64.b64encode(dk).decode(),
@@ -115,7 +116,7 @@ def hash_password(password: str, *, salt: bytes | None = None) -> str:
 
 def verify_password(password: str, encoded: str) -> bool:
     try:
-        algo, iters, salt_b64, hash_b64 = encoded.split("$")
+        algo, iters, salt_b64, hash_b64 = encoded.strip().split(":")
         if algo != "pbkdf2_sha256":
             return False
         dk = hashlib.pbkdf2_hmac(
