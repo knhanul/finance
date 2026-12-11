@@ -1,0 +1,128 @@
+# 데이터베이스 스키마
+
+- 소스: `backend/app/db/models.py`, 마이그레이션: `backend/alembic/versions/`
+- 운영 DB: PostgreSQL 16 (서버 로컬 SSD). 시간은 모두 `timestamptz`, 날짜 기준은 KST.
+
+## 1. v0.1 구현 ERD
+
+```mermaid
+erDiagram
+    data_providers ||--o{ data_licenses : "dataset 권한"
+    data_providers ||--o{ provider_auth_tokens : "KIS 토큰"
+    data_collection_jobs ||--o{ collection_errors : ""
+    companies ||--o{ stocks : "발행"
+    companies ||--o{ company_identifiers : "DART/crno/종목코드"
+    stocks ||--o{ stock_code_history : "이름·시장·상태 변경"
+    stocks ||--o{ stock_prices_daily : "제공처별 일봉"
+    storage_objects ||--o{ stock_prices_daily : "raw_object_id"
+    economic_indicator_catalog ||--o{ economic_indicators : ""
+    economic_indicator_catalog ||--o{ economic_indicator_revisions : ""
+
+    stocks {
+        int id PK
+        string isin UK "불변 식별자"
+        string short_code "변경 가능 → history"
+        string name
+        string market "KOSPI/KOSDAQ/KONEX"
+        string security_type "stock/preferred/etf/etn/reit/spac…"
+        int company_id FK
+        date listing_date
+        date delisting_date
+        string status "listed/delisted"
+        jsonb flags "KIS 마스터 원값, 목록 누락 표시"
+        jsonb source_seen "제공처별 마지막 확인일"
+    }
+    stock_prices_daily {
+        int stock_id PK
+        date trade_date PK
+        string provider_code PK
+        bool adjusted PK "수정주가 여부"
+        numeric open_high_low_close
+        bigint volume "주"
+        numeric trading_value "원"
+        numeric market_cap "원"
+        string quality_status "unchecked/verified/mismatch"
+        bigint raw_object_id FK
+    }
+    companies {
+        int id PK
+        string dart_corp_code UK
+        string crno "법인등록번호"
+        string name
+    }
+    data_collection_jobs {
+        bigint id PK
+        string job_type
+        string status "queued/running/succeeded/failed/cancelled"
+        int priority
+        string dedupe_key "활성 작업 부분 유니크"
+        int attempts
+        timestamptz run_after
+    }
+    storage_objects {
+        bigint id PK
+        string relative_path UK
+        string sha256
+        string sync_status "pending/synced/failed/disabled"
+    }
+```
+
+## 2. 테이블 목록
+
+### 시스템 관리 (구현)
+
+| 테이블 | 용도 | 비고 |
+|---|---|---|
+| `data_providers` | 제공처 설정·상태·최근 테스트 결과 | 인증키는 저장하지 않음 |
+| `provider_auth_tokens` | KIS Access Token 캐시 | 프로세스 간 공유로 재발급 최소화(발급 1분당 1회 제한) |
+| `data_licenses` | 데이터셋별 8개 이용 권한 | 기본 `unverified` |
+| `api_usage_logs` | 모든 외부 호출 기록 | 일일 한도 계산에 사용 |
+| `data_collection_jobs` | 작업 대기열 | 부분 유니크 인덱스 `uq_jobs_active_dedupe` |
+| `collection_errors` | 작업 실패 상세 | |
+| `data_quality_logs` | 교차 검증 불일치 등 | `resolution` 에 처리 근거 |
+| `storage_objects` | 원본 파일 메타·해시·NAS 동기화 상태 | |
+| `system_settings` | 스케줄 등 JSON 설정 | |
+
+### 기업 및 종목 (구현)
+
+| 테이블 | 용도 |
+|---|---|
+| `companies` | 기업(DART 고유번호 기준) |
+| `company_identifiers` | 기업 식별자 매핑 이력(`dart_corp_code`, `crno`, `stock_code` …) |
+| `stocks` | 종목(ISIN 기준) |
+| `stock_code_history` | 종목명·시장·단축코드·상태·구분 변경 이력 |
+| `market_calendar` | 개장일(공공데이터 시세 존재일, KIS 휴장일 API) |
+
+### 시세 (구현)
+
+| 테이블 | 용도 |
+|---|---|
+| `stock_prices_daily` | 일봉. **제공처·수정주가 여부별 별도 행** — 원본 값을 덮어쓰지 않고 교차 검증 |
+
+### 거시경제 (구현)
+
+| 테이블 | 용도 |
+|---|---|
+| `economic_indicator_catalog` | 수집 대상 지표 정의(`verified` 로 코드 검증 여부) |
+| `economic_indicators` | 기간별 값(`period` = ECOS TIME) |
+| `economic_indicator_revisions` | 값 변경 시 이전 값 보존 |
+
+### 계획 (요구사항 8.3 기준, 구현 단계)
+
+| 그룹 | 테이블 | 단계 |
+|---|---|---|
+| 시세·수급 | `stock_prices_minute`, `stock_price_snapshots`, `market_indices`, `sector_indices`, `investor_flows`, `program_trading`, `short_selling`, `market_breadth` | v0.2–v0.3 |
+| 기업 | `industry_classifications`, `listing_history`, `corporate_actions` | v0.2–v0.5 |
+| 공시·재무 | `disclosures`, `disclosure_documents`, `disclosure_revisions`, `financial_statements`, `financial_metrics`, `dividends`, `shareholder_history`, `company_business_profiles`, `company_relationships` | v0.4–v0.5 |
+| 거시 | `economic_calendar`, `exchange_rates`, `interest_rates`(카탈로그 뷰로 대체 검토) | v0.2 |
+| 테마·분석 | `themes`, `theme_relationships`, `theme_stocks`, `theme_membership_history`, `theme_evidence`, `theme_candidates`, `theme_scores`, `theme_lifecycle_history`, `leader_scores`, `leader_rank_history`, `hidden_stock_scores`, `market_snapshots`, `analysis_algorithm_versions`, `backtest_results` | v0.3–v0.5 |
+| AI·콘텐츠 | `ai_jobs`, `ai_job_logs`, `ai_prompt_versions`, `ai_responses`, `ai_stories`, `ai_story_sources`, `story_revisions`, `story_publication_history` | v0.2 |
+| 사용자 | `users`, `watchlists` | v0.7 (v0.1은 단일 관리자 계정을 .env 로 관리) |
+
+## 3. 설계 결정
+
+1. **ISIN 을 종목 불변키로 사용.** 단축코드는 재사용·변경될 수 있으므로 이력으로 관리한다.
+2. **상장폐지 자동 처리 금지.** 공공데이터 목록에서 사라진 종목은 `flags.missing_from_public_data` 로 표시만 하고, 관리자 확인(또는 v0.2의 상장폐지 데이터 연동) 후 `delisted` 로 바꾼다. 생존자 편향 방지를 위해 행은 삭제하지 않는다.
+3. **제공처별 시세 병존.** `(stock_id, trade_date, provider_code, adjusted)` PK. 서비스 화면은 우선순위(public_data → kis)로 선택한다.
+4. **시점 재현(point-in-time).** 경제지표 값 변경은 revisions 로, 종목 속성 변경은 history 로 남긴다. 재무 데이터(v0.5)는 `rcept_dt`(공시 접수일)를 사용 가능 시점으로 저장할 예정이다.
+5. **단위.** 가격 원, 거래량 주, 거래대금·시가총액 원, 등락률 %. 제공처 단위가 다르면 정규화 단계에서 변환한다.

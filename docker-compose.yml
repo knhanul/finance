@@ -1,0 +1,64 @@
+# 이야기가 있는 금융 — 단일 서버(OVHCloud) 배포 구성
+# 사용: cp .env.example .env && (값 입력) && docker compose up -d --build
+# 포트는 127.0.0.1 에만 바인딩한다. 외부 공개는 Caddy/Nginx(HTTPS) 뒤에서만 한다.
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      TZ: Asia/Seoul
+    volumes:
+      - pgdata:/var/lib/postgresql/data   # 운영 DB 는 서버 로컬 SSD(NAS/WebDAV 에 두지 않음)
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      retries: 10
+
+  migrate:
+    build: ./backend
+    env_file: .env
+    command: ["sh", "-c", "alembic upgrade head && python -m app.cli seed"]
+    depends_on:
+      db: { condition: service_healthy }
+    restart: "no"
+
+  api:
+    build: ./backend
+    env_file: .env
+    restart: unless-stopped
+    volumes: [rawdata:/data]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    ports: ["127.0.0.1:8000:8000"]
+
+  worker:
+    build: ./backend
+    env_file: .env
+    restart: unless-stopped
+    command: ["python", "-m", "app.cli", "worker"]
+    volumes: [rawdata:/data]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  scheduler:
+    build: ./backend
+    env_file: .env
+    restart: unless-stopped
+    command: ["python", "-m", "app.cli", "scheduler"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  web:
+    build:
+      context: ./frontend
+      args: { BACKEND_URL: "http://api:8000" }
+    restart: unless-stopped
+    depends_on: [api]
+    ports: ["127.0.0.1:3000:3000"]
+
+volumes:
+  pgdata:
+  rawdata:   # 원본 데이터 로컬 스풀. NAS 동기화 작업이 WebDAV 로 전송한다.

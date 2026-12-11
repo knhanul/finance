@@ -1,0 +1,34 @@
+# 데이터 이용 권한 정책
+
+## 1. 기본 원칙
+
+- 권한이 **확인되지 않은 데이터는 외부 공개하거나 외부 AI 서비스에 전달하지 않는다.**
+- 권한 정보는 `data_licenses` 테이블에 데이터셋 단위로 관리하고, 관리자 화면 「데이터 이용 권한」에서 수정한다(수정자·시각 기록).
+- 값: `allowed`(허용) · `conditional`(조건부 — notes 에 조건 기록) · `denied`(불가) · `unverified`(미확인, 기본값)
+
+## 2. 권한 항목
+
+| 항목 | 컬럼 | 적용 지점 |
+|---|---|---|
+| 개인적 이용 | `personal_use` | 수집 자체 |
+| 장기 저장 | `long_term_storage` | NAS 장기 보관, 원본 보존 |
+| 데이터 가공 | `processing` | 분석 엔진 입력 |
+| 외부 AI 서비스 전달 | `ai_transfer` | v0.2 AI 요청 생성기 — `allowed`/`conditional` 만 포함 |
+| 제3자 제공 | `third_party` | 내보내기(exports) |
+| 공개 웹사이트 제공 | `public_web` | v0.2 공개 API/화면 — 미허용 데이터는 관리자 인증 화면에서만 |
+| 상업적 이용 | `commercial` | 유료화 시 |
+| 재배포 | `redistribution` | 원본·가공 데이터 배포 |
+
+## 3. 등록된 데이터셋 (seed)
+
+`kis/domestic_quotes`, `kis/master_file`, `public_data/stock_price_info`, `public_data/krx_listed_info`, `dart/corp_code`, `dart/company`, `dart/disclosure_list`, `ecos/statistics` — 전부 `unverified` 로 시작한다.
+
+## 4. 확인 시 참고 (사용자 직접 확인 필요)
+
+- 한국투자증권: Open API 서비스 이용약관(시세 정보의 제3자 제공·재배포 제한 조항). 시세는 거래소(KRX) 정보이용 규정의 적용을 받을 수 있다.
+- 공공데이터포털: API별 상세 페이지의 '이용허락범위'(공공누리 유형 표시)
+- OpenDART: 이용약관 및 공시정보 이용 안내
+- ECOS: 이용약관(출처 표시 의무 등)
+- 뉴스·웹 검색 결과(v0.4~): 원문 저장·재배포 권한을 별도 데이터셋으로 등록
+
+> 이 문서는 법률 자문이 아니다. 공개 서비스 전환 전 금융정보 제공 관련 법률과 데이터 제공 계약을 검토한다(v1.0 체크리스트).
