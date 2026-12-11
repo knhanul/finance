@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     admin_token_ttl_minutes: int = 720
     cors_origins: str = "http://localhost:3000"
 
+    # 관리자 화면에서 입력한 인증키를 DB 에 암호화 저장할 때 쓰는 Fernet 키
+    # 생성: python -m app.cli gen-encryption-key  (분실 시 화면 입력 키는 다시 입력해야 함)
+    credential_encryption_key: SecretStr | None = None
+
     # ── 한국투자증권 Open API ─────────────────────────────
     kis_app_key: SecretStr | None = None
     kis_app_secret: SecretStr | None = None

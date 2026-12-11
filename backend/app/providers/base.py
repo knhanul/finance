@@ -230,7 +230,9 @@ class BaseProvider(ABC):
         return 5.0
 
     def secret_values(self) -> list[str]:
-        return self.settings.secret_values()
+        from app.core.security import runtime_secrets
+
+        return [*self.settings.secret_values(), *runtime_secrets()]
 
     # 공통 유틸 -----------------------------------------------------
     def require_configured(self) -> None:
@@ -330,6 +332,8 @@ class BaseProvider(ABC):
                 self._record(endpoint, tr_id, http_status, provider_status, True, started, attempt, None)
                 return result
             except ProviderError as e:
+                # 제공처가 오류 메시지에 키를 되돌려주는 경우까지 대비해 예외 메시지를 마스킹
+                e.args = (self.mask(str(e)),)
                 self._record(endpoint, tr_id, http_status, e.code, False, started, attempt, str(e))
                 if isinstance(e, AuthError) and on_auth_error and not auth_retried:
                     new_headers = on_auth_error()

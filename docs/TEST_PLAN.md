@@ -21,13 +21,14 @@ export TEST_DATABASE_URL=postgresql+psycopg://user:pass@localhost:5432/nuni_test
 .venv/bin/ruff check app tests
 ```
 
-## 3. 현재 테스트 (40건)
+## 3. 현재 테스트 (47건)
 
 | 파일 | 범위 |
 |---|---|
 | `test_core.py` | 마스킹, 로그 필터, 비밀번호 해시, 토큰 서명·만료, 토큰 버킷, 백오프 |
 | `test_providers.py` | KIS 토큰 캐시·만료 재발급·EGW00201 재시도·업무오류 비재시도·주문 차단·100건 페이지네이션·마스터 파서, 공공데이터 페이지네이션·키 디코딩·단건/빈 응답·XML 인증오류·한도 초과, DART 고유번호 ZIP·status 코드·ZIP 아닌 오류·공시 페이지, ECOS 페이지·URL 키 마스킹·오류 코드 |
 | `test_db_services.py` | 작업 큐 중복 방지·SKIP LOCKED·재시도, 종목 마스터 변경 이력·목록 누락 표시·DART 연결·원본 해시, 시세 upsert·교차검증·누락 탐색, Worker 실패/성공, 스케줄러 1일 1회, NAS 동기화 |
+| `test_credentials.py` | 화면 키 입력 암호화 저장·마스킹·감사 기록·삭제, 입력 검증, 암호화 키 없을 때 503, `.env` 우선, 암호화 키 변경 시 무시, KIS 키 변경 시 토큰 폐기, 재기동 없이 Provider 에 적용·오류 메시지 마스킹 |
 | `test_api.py` | 헬스체크, 인증 필요, 제공처 마스킹·미설정 테스트, 작업 등록·중복·취소·재실행, 권한 기본값·검증, 스케줄 검증, 기타 조회 |
 
 ## 4. 요구사항 17장 완료 기준 대비 (v0.1)

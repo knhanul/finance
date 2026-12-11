@@ -2,6 +2,7 @@
 
   python -m app.cli hash-password            관리자 비밀번호 해시 생성
   python -m app.cli gen-secret               SECRET_KEY 생성
+  python -m app.cli gen-encryption-key       CREDENTIAL_ENCRYPTION_KEY 생성(화면 입력 키 암호화)
   python -m app.cli seed                     기준 데이터(제공처·권한·지표 카탈로그) 등록
   python -m app.cli test-providers [code…]   실제 API 연결 테스트
   python -m app.cli enqueue <job_type> [json] 작업 등록
@@ -27,6 +28,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("hash-password")
     sub.add_parser("gen-secret")
+    sub.add_parser("gen-encryption-key")
     sub.add_parser("seed")
     tp = sub.add_parser("test-providers")
     tp.add_argument("codes", nargs="*")
@@ -54,6 +56,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "gen-secret":
         print(secrets.token_urlsafe(48))
+        return 0
+    if args.cmd == "gen-encryption-key":
+        from cryptography.fernet import Fernet
+
+        print(Fernet.generate_key().decode())
         return 0
 
     settings = get_settings()

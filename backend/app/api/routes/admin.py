@@ -14,12 +14,12 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.deps import get_db, get_session_factory, require_admin
 from app.core.config import Settings, get_settings
-from app.core.security import mask_value
 from app.core.timeutil import now_kst, now_utc
 from app.db.models import (
     ApiUsageLog,
     CollectionError,
     Company,
+    CredentialAuditLog,
     DataCollectionJob,
     DataLicense,
     DataProvider,
@@ -33,26 +33,25 @@ from app.db.models import (
 from app.jobs import queue
 from app.jobs.handlers import REGISTRY
 from app.jobs.worker import SCHEDULE_KEY, get_schedule
+from app.services.credentials import (
+    CredentialStoreError,
+    credential_view,
+    delete_credential,
+    effective_settings,
+    set_credentials,
+)
 from app.services.provider_runtime import PROVIDER_CLASSES, build_provider
 
 router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(require_admin)])
 
-# 제공처별 인증 관련 환경변수(값은 마스킹해 노출)
-PROVIDER_ENV: dict[str, list[str]] = {
-    "kis": ["kis_app_key", "kis_app_secret"],
-    "public_data": ["public_data_service_key"],
-    "dart": ["dart_api_key"],
-    "ecos": ["ecos_api_key"],
-}
 
-
-def _credential_view(settings: Settings, code: str) -> list[dict[str, Any]]:
-    out = []
-    for name in PROVIDER_ENV[code]:
-        v = getattr(settings, name)
-        raw = v.get_secret_value() if v else ""
-        out.append({"env": name.upper(), "configured": bool(raw), "masked": mask_value(raw) if raw else None})
-    return out
+def _credential_payload(settings: Settings, db: Session, code: str) -> dict[str, Any]:
+    creds = credential_view(settings, db, code)
+    return {
+        "credentials": creds,
+        "configured": all(c["configured"] for c in creds if c["secret"]),
+        "credential_store_ready": bool(settings.credential_encryption_key),
+    }
 
 
 # ── 제공처 ──────────────────────────────────────────────────────
@@ -67,21 +66,21 @@ def list_providers(db: Session = Depends(get_db), settings: Settings = Depends(g
                                                               ApiUsageLog.ok.is_(False))
         .group_by(ApiUsageLog.provider_code)).all())
     out = []
+    eff = effective_settings(settings, db)
     for code, cls in PROVIDER_CLASSES.items():
         row = db.get(DataProvider, code)
         prov = cls.__new__(cls)  # 네트워크/DB 없이 capabilities 만 얻기 위해 최소 초기화
-        prov.settings, prov.environment = settings, settings.kis_environment
+        prov.settings, prov.environment = eff, eff.kis_environment
         caps = [c.__dict__ for c in prov.capabilities()]
         extra: dict[str, Any] = {}
         if code == "kis":
-            extra["environment"] = settings.kis_environment
+            extra["environment"] = eff.kis_environment
         out.append({
             "code": code,
             "name": cls.name,
             "official_docs": cls.official_docs,
             "enabled": row.enabled if row else True,
-            "configured": all(c["configured"] for c in _credential_view(settings, code)),
-            "credentials": _credential_view(settings, code),
+            **_credential_payload(settings, db, code),
             "rate_limit_per_sec": row.rate_limit_per_sec if row else None,
             "daily_limit": row.daily_limit if row else None,
             "priority": row.priority if row else None,
@@ -115,6 +114,46 @@ def test_provider(code: str, db: Session = Depends(get_db), settings: Settings =
             result.status, "error")
         db.commit()
     return result.to_dict()
+
+
+class CredentialsIn(BaseModel):
+    values: dict[str, str]
+
+
+@router.put("/providers/{code}/credentials")
+def put_credentials(code: str, body: CredentialsIn, db: Session = Depends(get_db),
+                    settings: Settings = Depends(get_settings), user: str = Depends(require_admin)) -> dict:
+    """인증키 입력·교체. 값은 암호화되어 저장되며 응답에는 마스킹된 값만 포함된다."""
+    if code not in PROVIDER_CLASSES:
+        raise HTTPException(404, "알 수 없는 제공처")
+    try:
+        set_credentials(db, settings, code, body.values, actor=user)
+    except CredentialStoreError as e:
+        db.rollback()
+        raise HTTPException(400 if settings.credential_encryption_key else 503, str(e)) from None
+    row = db.get(DataProvider, code)
+    if row is not None:
+        row.auth_status = "unknown"  # 새 키는 연결 테스트 전까지 미확인
+        db.commit()
+    return _credential_payload(settings, db, code)
+
+
+@router.delete("/providers/{code}/credentials/{name}")
+def delete_credentials(code: str, name: str, db: Session = Depends(get_db),
+                       settings: Settings = Depends(get_settings), user: str = Depends(require_admin)) -> dict:
+    try:
+        removed = delete_credential(db, code, name, actor=user)
+    except CredentialStoreError as e:
+        raise HTTPException(400, str(e)) from None
+    if not removed:
+        raise HTTPException(404, "저장된 값이 없습니다")
+    return _credential_payload(settings, db, code)
+
+
+@router.get("/credential-audit")
+def credential_audit(limit: int = Query(50, le=500), db: Session = Depends(get_db)) -> list[dict]:
+    rows = db.scalars(select(CredentialAuditLog).order_by(CredentialAuditLog.id.desc()).limit(limit))
+    return [{c.name: getattr(r, c.name) for c in CredentialAuditLog.__table__.columns} for r in rows]
 
 
 class ProviderPatch(BaseModel):

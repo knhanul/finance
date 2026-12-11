@@ -63,6 +63,20 @@ def mask_mapping(data: Any) -> Any:
     return data
 
 
+# 실행 중 추가되는 비밀값(관리자 화면에서 입력한 키 등). 모든 로그 필터가 공유한다.
+_RUNTIME_SECRETS: set[str] = set()
+
+
+def register_secrets(values: Iterable[str]) -> None:
+    for v in values:
+        if v and len(v) >= 6:
+            _RUNTIME_SECRETS.add(v)
+
+
+def runtime_secrets() -> list[str]:
+    return list(_RUNTIME_SECRETS)
+
+
 class SecretRedactingFilter(logging.Filter):
     """모든 로그 레코드에서 알려진 비밀값을 제거한다."""
 
@@ -75,7 +89,7 @@ class SecretRedactingFilter(logging.Filter):
             msg = record.getMessage()
         except Exception:  # pragma: no cover - 포맷 오류는 그대로 둔다
             return True
-        masked = mask_text(msg, self._secrets)
+        masked = mask_text(msg, [*self._secrets, *_RUNTIME_SECRETS])
         if masked != msg:
             record.msg = masked
             record.args = ()

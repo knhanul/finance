@@ -2,8 +2,12 @@
 
 ## 1. 비밀정보
 
-- 모든 인증정보는 서버의 `.env` 에만 둔다. `.env` 는 `.gitignore` 대상이며 `.env.example` 에는 항목명과 설명만 있다.
-- DB 에 저장하는 비밀: KIS Access Token(`provider_auth_tokens`, 1일 유효). DB 접근 권한 = 토큰 접근 권한이므로 DB 포트를 외부에 열지 않는다.
+- 인증정보는 서버 `.env` 또는 관리자 화면 입력으로 설정한다. `.env` 는 `.gitignore` 대상이며 `.env.example` 에는 항목명과 설명만 있다. 소스코드·Git 에는 넣지 않는다.
+- 관리자 화면 입력값은 `CREDENTIAL_ENCRYPTION_KEY`(Fernet, `.env` 에만 존재)로 암호화해 `provider_credentials` 에 저장한다. 암호화 키가 없으면 입력 API 는 503 으로 거부한다. DB 덤프만으로는 키를 복원할 수 없도록 암호화 키는 DB 백업과 분리 보관한다.
+- 우선순위: `.env` > 화면 입력. 저장된 값은 API 응답·화면에 평문으로 돌려주지 않는다(앞 4자리 마스킹).
+- 키 입력·삭제는 `credential_audit_logs` 에 항목명·작업·관리자·시각만 기록한다. 키 변경 시 해당 제공처의 Access Token 을 폐기한다.
+- 화면 입력 키도 로그 마스킹 대상에 즉시 등록하며, 제공처 오류 메시지는 기록·응답 전에 마스킹한다(서버가 키를 되돌려 주는 경우 대비).
+- DB 에 저장하는 비밀: KIS Access Token(`provider_auth_tokens`, 1일 유효), 암호화된 인증키. DB 포트를 외부에 열지 않는다.
 - 관리자 화면에는 인증키 앞 4자리만 표시한다(`mask_value`).
 
 ## 2. 로그·기록 마스킹 (구현·테스트됨)

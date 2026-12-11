@@ -73,7 +73,9 @@ erDiagram
 
 | 테이블 | 용도 | 비고 |
 |---|---|---|
-| `data_providers` | 제공처 설정·상태·최근 테스트 결과 | 인증키는 저장하지 않음 |
+| `data_providers` | 제공처 설정·상태·최근 테스트 결과 | 인증키는 별도 암호화 테이블 |
+| `provider_credentials` | 관리자 화면에서 입력한 인증키(Fernet 암호문) | PK=항목명. `.env` 값이 우선 |
+| `credential_audit_logs` | 인증키 입력·삭제 이력 | 값은 기록하지 않음 |
 | `provider_auth_tokens` | KIS Access Token 캐시 | 프로세스 간 공유로 재발급 최소화(발급 1분당 1회 제한) |
 | `data_licenses` | 데이터셋별 8개 이용 권한 | 기본 `unverified` |
 | `api_usage_logs` | 모든 외부 호출 기록 | 일일 한도 계산에 사용 |

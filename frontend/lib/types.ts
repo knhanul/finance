@@ -1,4 +1,17 @@
-export type Credential = { env: string; configured: boolean; masked: string | null };
+export type Credential = {
+  name: string;
+  env: string;
+  label: string;
+  secret: boolean;
+  choices: string[] | null;
+  configured: boolean;
+  source: "env" | "db" | null;
+  masked: string | null;
+  db_stored: boolean;
+  db_unreadable: boolean;
+  updated_at: string | null;
+  updated_by: string | null;
+};
 export type Capability = { key: string; name: string; endpoint: string; implemented: boolean; notes: string };
 export type TestResult = {
   provider: string;
@@ -15,6 +28,7 @@ export type Provider = {
   official_docs: string;
   enabled: boolean;
   configured: boolean;
+  credential_store_ready: boolean;
   credentials: Credential[];
   rate_limit_per_sec: number | null;
   daily_limit: number | null;

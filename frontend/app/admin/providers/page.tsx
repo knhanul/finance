@@ -3,13 +3,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { Badge, Button, ErrorNote, PageHeader, Status } from "@/components/ui";
 import { api, fmtDate } from "@/lib/api";
-import type { Provider, TestResult } from "@/lib/types";
+import type { Credential, Provider, TestResult } from "@/lib/types";
 
 const SETUP_HINT: Record<string, string> = {
-  kis: "KIS Developers(apiportal.koreainvestment.com)에서 App Key/Secret 발급 → KIS_APP_KEY, KIS_APP_SECRET, KIS_ENVIRONMENT(real|demo)",
-  public_data: "data.go.kr에서 금융위원회_주식시세정보, KRX상장종목정보 활용신청 → 일반 인증키(Decoding)를 PUBLIC_DATA_SERVICE_KEY 에 설정",
-  dart: "opendart.fss.or.kr 인증키 신청 → DART_API_KEY",
-  ecos: "ecos.bok.or.kr/api 인증키 신청 → ECOS_API_KEY",
+  kis: "발급: KIS Developers(apiportal.koreainvestment.com) → App Key / App Secret",
+  public_data: "발급: data.go.kr 에서 「금융위원회_주식시세정보」「금융위원회_KRX상장종목정보」 활용신청 → 마이페이지의 일반 인증키(Decoding)",
+  dart: "발급: opendart.fss.or.kr → 인증키 신청",
+  ecos: "발급: ecos.bok.or.kr/api → 인증키 신청",
 };
 
 export default function ProvidersPage() {
@@ -50,7 +50,7 @@ export default function ProvidersPage() {
     <>
       <PageHeader
         title="데이터 제공처"
-        desc="인증키는 서버의 .env 파일에서만 설정하며 이 화면에는 앞 4자리만 표시됩니다. 연결 테스트는 실제 API를 호출합니다."
+        desc="인증키는 이 화면에서 입력하거나 서버 .env 에 설정합니다. 입력한 키는 암호화되어 저장되고 다시 표시되지 않습니다(앞 4자리만 표시). 저장 후 「연결 테스트」로 확인하세요."
       />
       <ErrorNote error={error} />
       <div className="space-y-8">
@@ -80,21 +80,7 @@ export default function ProvidersPage() {
               </div>
 
               <div className="mt-4 grid gap-6 text-sm md:grid-cols-2">
-                <div>
-                  <h3 className="mb-1 text-xs text-muted">인증정보 (.env)</h3>
-                  <ul className="space-y-1">
-                    {p.credentials.map((c) => (
-                      <li key={c.env} className="flex items-center gap-2">
-                        <code className="text-xs">{c.env}</code>
-                        {c.configured ? <code className="text-xs text-muted">{c.masked}</code> : <Status value="not_configured" />}
-                      </li>
-                    ))}
-                    {p.environment && (
-                      <li className="text-xs text-muted">KIS_ENVIRONMENT = {p.environment === "real" ? "실전(real)" : "모의(demo)"}</li>
-                    )}
-                  </ul>
-                  {!p.configured && <p className="mt-2 text-xs leading-5 text-warn">{SETUP_HINT[p.code]}</p>}
-                </div>
+                <CredentialEditor provider={p} onSaved={load} onError={setError} />
                 <div>
                   <h3 className="mb-1 text-xs text-muted">호출 제한 · 사용량</h3>
                   <p>
@@ -151,5 +137,122 @@ export default function ProvidersPage() {
         })}
       </div>
     </>
+  );
+}
+
+const SOURCE_LABEL = { env: ".env", db: "화면 입력" } as const;
+
+function CredentialEditor({
+  provider,
+  onSaved,
+  onError,
+}: {
+  provider: Provider;
+  onSaved: () => void;
+  onError: (m: string | null) => void;
+}) {
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const dirty = Object.values(draft).some((v) => v.trim());
+
+  async function save() {
+    const values = Object.fromEntries(Object.entries(draft).filter(([, v]) => v.trim()).map(([k, v]) => [k, v.trim()]));
+    setBusy(true);
+    onError(null);
+    try {
+      await api(`/api/admin/providers/${provider.code}/credentials`, { method: "PUT", body: JSON.stringify({ values }) });
+      setDraft({});
+      onSaved();
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(c: Credential) {
+    if (!window.confirm(`${provider.name}의 ${c.label} 저장값을 삭제할까요?`)) return;
+    try {
+      await api(`/api/admin/providers/${provider.code}/credentials/${c.name}`, { method: "DELETE" });
+      onSaved();
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  return (
+    <div>
+      <h3 className="mb-2 text-xs text-muted">인증정보</h3>
+      {!provider.credential_store_ready && (
+        <p className="mb-2 text-xs leading-5 text-warn">
+          화면 입력을 쓰려면 서버 .env 에 CREDENTIAL_ENCRYPTION_KEY 가 필요합니다
+          (<code>python -m app.cli gen-encryption-key</code>). 지금은 .env 로만 설정할 수 있습니다.
+        </p>
+      )}
+      <ul className="space-y-3">
+        {provider.credentials.map((c) => (
+          <li key={c.name}>
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="font-medium">{c.label}</span>
+              <code className="text-xs text-muted">{c.env}</code>
+              {c.configured ? (
+                <>
+                  <code className="text-xs">{c.masked}</code>
+                  {c.source && <Badge tone={c.source === "env" ? "info" : "ok"}>{SOURCE_LABEL[c.source]}</Badge>}
+                </>
+              ) : c.secret ? (
+                <Status value="not_configured" />
+              ) : (
+                <span className="text-xs text-muted">기본값 {c.masked}</span>
+              )}
+              {c.db_unreadable && <Badge tone="error">저장값 복호화 실패 — 다시 입력</Badge>}
+              {c.db_stored && (
+                <button className="text-xs text-up hover:underline" onClick={() => remove(c)}>
+                  저장값 삭제
+                </button>
+              )}
+            </div>
+            {c.source === "env" && c.db_stored && (
+              <p className="text-xs text-muted">.env 값이 우선 적용 중입니다(화면 저장값은 사용되지 않음).</p>
+            )}
+            {provider.credential_store_ready && c.source !== "env" && (
+              c.choices ? (
+                <select
+                  aria-label={`${provider.name} ${c.label}`}
+                  className="mt-1 rounded border border-line bg-white px-2 py-1 text-sm"
+                  value={draft[c.name] ?? ""}
+                  onChange={(e) => setDraft((d) => ({ ...d, [c.name]: e.target.value }))}
+                >
+                  <option value="">변경 안 함</option>
+                  {c.choices.map((v) => (
+                    <option key={v} value={v}>{v === "real" ? "실전(real)" : v === "demo" ? "모의(demo)" : v}</option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="password"
+                  aria-label={`${provider.name} ${c.label}`}
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="mt-1 w-full max-w-md rounded border border-line bg-white px-2 py-1 font-mono text-xs"
+                  placeholder={c.configured ? "새 값으로 교체하려면 입력" : "키 입력"}
+                  value={draft[c.name] ?? ""}
+                  onChange={(e) => setDraft((d) => ({ ...d, [c.name]: e.target.value }))}
+                />
+              )
+            )}
+            {c.updated_at && (
+              <p className="text-xs text-muted">마지막 변경 {fmtDate(c.updated_at)} · {c.updated_by}</p>
+            )}
+          </li>
+        ))}
+      </ul>
+      {provider.credential_store_ready && (
+        <Button variant="primary" className="mt-3" disabled={!dirty || busy} onClick={save}>
+          {busy ? "저장 중…" : "암호화 저장"}
+        </Button>
+      )}
+      {!provider.configured && <p className="mt-2 text-xs leading-5 text-warn">{SETUP_HINT[provider.code]}</p>}
+    </div>
   );
 }

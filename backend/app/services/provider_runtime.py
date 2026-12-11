@@ -88,6 +88,14 @@ class DbTokenStore:
 
 def build_provider(code: str, settings: Settings, session_factory: sessionmaker[Session], *,
                    job_id: int | None = None, archive: bool = True) -> BaseProvider:
+    """DB 에 저장된(관리자 화면 입력) 키를 반영한 설정으로 Provider 를 만든다.
+
+    작업마다 새로 만들므로 화면에서 키를 바꾸면 재시작 없이 다음 작업부터 적용된다.
+    """
+    from app.services.credentials import effective_settings
+
+    with session_factory() as s:
+        settings = effective_settings(settings, s)
     cls = PROVIDER_CLASSES[code]
     kw: dict = {"usage": DbUsageRecorder(session_factory, job_id)}
     if archive:

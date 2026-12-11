@@ -74,6 +74,34 @@ class ProviderAuthToken(TimestampMixin, Base):
     issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class ProviderCredential(Base):
+    """관리자 화면에서 입력한 인증키(Fernet 암호문). 평문은 저장하지 않는다."""
+
+    __tablename__ = "provider_credentials"
+
+    name: Mapped[str] = mapped_column(String(64), primary_key=True)  # 설정 필드명 (예: dart_api_key)
+    provider_code: Mapped[str] = mapped_column(ForeignKey("data_providers.code"))
+    ciphertext: Mapped[str] = mapped_column(Text)
+    updated_by: Mapped[str | None] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class CredentialAuditLog(Base):
+    """인증키 변경 이력. 값은 기록하지 않는다."""
+
+    __tablename__ = "credential_audit_logs"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    provider_code: Mapped[str] = mapped_column(String(32))
+    name: Mapped[str] = mapped_column(String(64))
+    action: Mapped[str] = mapped_column(String(16))  # set | delete
+    actor: Mapped[str | None] = mapped_column(String(100))
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class DataLicense(TimestampMixin, Base):
     """데이터셋별 이용 권한. 기본값은 모두 'unverified' 이며 unverified/denied 는 외부 공개·AI 전달을 차단한다."""
 

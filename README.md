@@ -48,6 +48,29 @@ docker compose up -d --build
 | `ECOS_API_KEY` | 한국은행 ECOS Open API 인증키 신청 | |
 | `NAS_WEBDAV_URL` 등 | ipTIME NAS WebDAV (WireGuard 내부 주소 권장) | 미설정 시 서버 로컬에만 보관 |
 
+### 관리자 화면에서 입력하기 (권장)
+
+1. 암호화 키를 한 번 만들어 `.env` 의 `CREDENTIAL_ENCRYPTION_KEY` 에 넣고 api·worker 를 다시 기동한다.
+
+```bash
+docker compose run --rm --no-deps api python -m app.cli gen-encryption-key
+```
+
+```bash
+docker compose up -d api worker scheduler
+```
+
+2. 관리자 화면 「데이터 제공처」에서 각 키를 입력하고 「암호화 저장」을 누른다.
+   - 키는 Fernet 으로 암호화해 DB(`provider_credentials`)에 저장되고, 화면에는 앞 4자리만 표시된다.
+   - 저장 즉시 다음 작업부터 적용된다(재기동 불필요). KIS 키를 바꾸면 기존 Access Token 은 폐기된다.
+   - 같은 항목이 `.env` 에도 있으면 `.env` 값이 우선한다(화면 입력란이 숨겨진다).
+   - 입력·삭제 이력은 `credential_audit_logs` 에 남는다(값은 기록하지 않음).
+   - 암호화 키를 잃어버리면 저장된 키를 복구할 수 없으므로 다시 입력해야 한다. 암호화 키는 DB 백업과 따로 보관한다.
+
+### `.env` 에 직접 넣기
+
+위 표의 환경변수에 값을 넣고 기동한다.
+
 키를 넣은 뒤 관리자 화면 「데이터 제공처 → 연결 테스트」 또는 아래 명령으로 실제 연결을 확인한다.
 
 ```bash
