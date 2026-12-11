@@ -1,0 +1,413 @@
+"""v0.1 데이터베이스 모델.
+
+설계 원칙
+- 모든 수집 데이터는 제공처(provider_code), 수집시각(collected_at), 기준일(trade_date/as_of) 을 가진다.
+- 제공처별 값을 덮어쓰지 않고 나란히 저장해 교차 검증과 불일치 근거 기록이 가능하도록 한다.
+- 원본 응답은 storage_objects 로 추적되는 파일(로컬 스풀 → NAS)에 불변 형태로 저장한다.
+- 이력성 데이터(종목명/시장/상태 변경)는 삭제하지 않고 history 테이블에 추가한다.
+
+상세 ERD는 docs/DATABASE_SCHEMA.md 참조.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db.base import Base, TimestampMixin
+
+# ════════════════════════════════════════════════════════════
+# 시스템 관리
+# ════════════════════════════════════════════════════════════
+
+
+class DataProvider(TimestampMixin, Base):
+    """데이터 제공처. 인증키는 저장하지 않는다(.env 전용)."""
+
+    __tablename__ = "data_providers"
+
+    code: Mapped[str] = mapped_column(String(32), primary_key=True)
+    name: Mapped[str] = mapped_column(String(100))
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+    # 교차 검증 시 우선순위(낮을수록 우선)
+    priority: Mapped[int] = mapped_column(Integer, default=100)
+    rate_limit_per_sec: Mapped[float | None] = mapped_column(Float)
+    daily_limit: Mapped[int | None] = mapped_column(Integer)
+    settings: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    auth_status: Mapped[str] = mapped_column(String(32), default="unknown", server_default="unknown")
+    last_test_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_test_result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+
+
+class ProviderAuthToken(TimestampMixin, Base):
+    """제공처 접근 토큰 캐시(KIS Access Token). 프로세스 간 공유해 불필요한 재발급을 막는다."""
+
+    __tablename__ = "provider_auth_tokens"
+
+    provider_code: Mapped[str] = mapped_column(ForeignKey("data_providers.code"), primary_key=True)
+    environment: Mapped[str] = mapped_column(String(16), primary_key=True)
+    access_token: Mapped[str] = mapped_column(Text)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class DataLicense(TimestampMixin, Base):
+    """데이터셋별 이용 권한. 기본값은 모두 'unverified' 이며 unverified/denied 는 외부 공개·AI 전달을 차단한다."""
+
+    __tablename__ = "data_licenses"
+    __table_args__ = (UniqueConstraint("provider_code", "dataset"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    provider_code: Mapped[str] = mapped_column(ForeignKey("data_providers.code"))
+    dataset: Mapped[str] = mapped_column(String(100))
+    description: Mapped[str | None] = mapped_column(Text)
+    # 각 값: allowed | conditional | denied | unverified
+    personal_use: Mapped[str] = mapped_column(String(16), default="unverified")
+    long_term_storage: Mapped[str] = mapped_column(String(16), default="unverified")
+    processing: Mapped[str] = mapped_column(String(16), default="unverified")
+    ai_transfer: Mapped[str] = mapped_column(String(16), default="unverified")
+    third_party: Mapped[str] = mapped_column(String(16), default="unverified")
+    public_web: Mapped[str] = mapped_column(String(16), default="unverified")
+    commercial: Mapped[str] = mapped_column(String(16), default="unverified")
+    redistribution: Mapped[str] = mapped_column(String(16), default="unverified")
+    terms_url: Mapped[str | None] = mapped_column(Text)
+    notes: Mapped[str | None] = mapped_column(Text)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    verified_by: Mapped[str | None] = mapped_column(String(100))
+
+
+class ApiUsageLog(Base):
+    __tablename__ = "api_usage_logs"
+    __table_args__ = (Index("ix_api_usage_provider_time", "provider_code", "requested_at"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    provider_code: Mapped[str] = mapped_column(String(32))
+    endpoint: Mapped[str] = mapped_column(String(200))
+    tr_id: Mapped[str | None] = mapped_column(String(32))
+    http_status: Mapped[int | None] = mapped_column(Integer)
+    provider_status: Mapped[str | None] = mapped_column(String(64))
+    ok: Mapped[bool] = mapped_column(Boolean)
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    attempt: Mapped[int] = mapped_column(Integer, default=1)
+    error: Mapped[str | None] = mapped_column(Text)
+    job_id: Mapped[int | None] = mapped_column(BigInteger)
+    requested_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class DataCollectionJob(Base):
+    """PostgreSQL 기반 작업 대기열(SELECT … FOR UPDATE SKIP LOCKED)."""
+
+    __tablename__ = "data_collection_jobs"
+    __table_args__ = (
+        Index("ix_jobs_pick", "status", "priority", "run_after"),
+        # 같은 dedupe_key 의 활성 작업은 하나만 허용(중복 수집 방지)
+        Index(
+            "uq_jobs_active_dedupe",
+            "dedupe_key",
+            unique=True,
+            postgresql_where=text("status IN ('queued','running')"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    job_type: Mapped[str] = mapped_column(String(64))
+    provider_code: Mapped[str | None] = mapped_column(String(32))
+    params: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    # queued | running | succeeded | failed | cancelled
+    status: Mapped[str] = mapped_column(String(16), default="queued", server_default="queued")
+    priority: Mapped[int] = mapped_column(Integer, default=100)  # 낮을수록 먼저
+    dedupe_key: Mapped[str | None] = mapped_column(String(200))
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3, server_default="3")
+    run_after: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    locked_by: Mapped[str | None] = mapped_column(String(100))
+    locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str | None] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CollectionError(Base):
+    __tablename__ = "collection_errors"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    job_id: Mapped[int | None] = mapped_column(ForeignKey("data_collection_jobs.id", ondelete="SET NULL"))
+    provider_code: Mapped[str | None] = mapped_column(String(32))
+    error_type: Mapped[str] = mapped_column(String(64))
+    message: Mapped[str] = mapped_column(Text)
+    context: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class DataQualityLog(Base):
+    __tablename__ = "data_quality_logs"
+    __table_args__ = (Index("ix_quality_target", "target_table", "target_date"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    check_type: Mapped[str] = mapped_column(String(64))  # cross_provider_mismatch, missing, anomaly …
+    severity: Mapped[str] = mapped_column(String(16))  # info | warning | error
+    target_table: Mapped[str] = mapped_column(String(64))
+    target_key: Mapped[str | None] = mapped_column(String(200))
+    target_date: Mapped[date | None] = mapped_column(Date)
+    details: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    resolution: Mapped[str | None] = mapped_column(Text)  # 불일치 처리 근거
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class StorageObject(Base):
+    """원본 응답 파일의 위치·해시·NAS 동기화 상태."""
+
+    __tablename__ = "storage_objects"
+    __table_args__ = (
+        UniqueConstraint("relative_path"),
+        Index("ix_storage_sync", "sync_status"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    provider_code: Mapped[str] = mapped_column(String(32))
+    dataset: Mapped[str] = mapped_column(String(100))
+    relative_path: Mapped[str] = mapped_column(Text)
+    sha256: Mapped[str] = mapped_column(String(64))
+    size_bytes: Mapped[int] = mapped_column(BigInteger)  # 원본(비압축) 크기
+    stored_bytes: Mapped[int] = mapped_column(BigInteger)  # 저장(압축) 크기
+    content_type: Mapped[str | None] = mapped_column(String(100))
+    compression: Mapped[str] = mapped_column(String(16), default="gzip")
+    as_of: Mapped[date | None] = mapped_column(Date)
+    request_meta: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    local_present: Mapped[bool] = mapped_column(Boolean, default=True)
+    # pending | synced | failed | disabled
+    sync_status: Mapped[str] = mapped_column(String(16), default="pending")
+    sync_attempts: Mapped[int] = mapped_column(Integer, default=0)
+    synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sync_error: Mapped[str | None] = mapped_column(Text)
+    collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SystemSetting(Base):
+    __tablename__ = "system_settings"
+
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    value: Mapped[Any] = mapped_column(JSONB)
+    description: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+# ════════════════════════════════════════════════════════════
+# 기업 및 종목 마스터
+# ════════════════════════════════════════════════════════════
+
+
+class Company(TimestampMixin, Base):
+    __tablename__ = "companies"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    name_eng: Mapped[str | None] = mapped_column(String(300))
+    dart_corp_code: Mapped[str | None] = mapped_column(String(8), unique=True)
+    crno: Mapped[str | None] = mapped_column(String(20), index=True)  # 법인등록번호
+    bizr_no: Mapped[str | None] = mapped_column(String(20))  # 사업자등록번호
+    ceo_name: Mapped[str | None] = mapped_column(String(200))
+    corp_cls: Mapped[str | None] = mapped_column(String(2))  # DART: Y 유가, K 코스닥, N 코넥스, E 기타
+    induty_code: Mapped[str | None] = mapped_column(String(10))
+    est_date: Mapped[date | None] = mapped_column(Date)
+    acc_month: Mapped[str | None] = mapped_column(String(2))
+    homepage: Mapped[str | None] = mapped_column(Text)
+    profile: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    dart_modified_date: Mapped[date | None] = mapped_column(Date)
+
+    stocks: Mapped[list[Stock]] = relationship(back_populates="company")
+
+
+class CompanyIdentifier(Base):
+    """기업 식별자 매핑(DART 고유번호·법인등록번호·종목코드 등)의 이력."""
+
+    __tablename__ = "company_identifiers"
+    __table_args__ = (UniqueConstraint("company_id", "id_type", "value"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"))
+    id_type: Mapped[str] = mapped_column(String(32))  # dart_corp_code | crno | bizr_no | stock_code | isin
+    value: Mapped[str] = mapped_column(String(64), index=True)
+    source: Mapped[str] = mapped_column(String(32))
+    valid_from: Mapped[date | None] = mapped_column(Date)
+    valid_to: Mapped[date | None] = mapped_column(Date)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Stock(TimestampMixin, Base):
+    """상장 종목. ISIN을 불변 식별자로 사용하고 단축코드는 변경 이력을 남긴다."""
+
+    __tablename__ = "stocks"
+    __table_args__ = (Index("ix_stocks_short_code", "short_code"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    isin: Mapped[str] = mapped_column(String(12), unique=True)
+    short_code: Mapped[str] = mapped_column(String(9))
+    name: Mapped[str] = mapped_column(String(200))
+    market: Mapped[str | None] = mapped_column(String(16))  # KOSPI | KOSDAQ | KONEX
+    # stock | preferred | etf | etn | reit | spac | infra | other | unknown
+    security_type: Mapped[str] = mapped_column(String(16), default="unknown")
+    kis_group_code: Mapped[str | None] = mapped_column(String(4))
+    company_id: Mapped[int | None] = mapped_column(ForeignKey("companies.id"))
+    listing_date: Mapped[date | None] = mapped_column(Date)
+    delisting_date: Mapped[date | None] = mapped_column(Date)
+    # listed | delisted
+    status: Mapped[str] = mapped_column(String(16), default="listed")
+    is_suspended: Mapped[bool | None] = mapped_column(Boolean)
+    is_administrative: Mapped[bool | None] = mapped_column(Boolean)  # 관리종목
+    market_warning_code: Mapped[str | None] = mapped_column(String(4))
+    listed_shares: Mapped[int | None] = mapped_column(BigInteger)
+    par_value: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    crno: Mapped[str | None] = mapped_column(String(20))
+    flags: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    source_seen: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    company: Mapped[Company | None] = relationship(back_populates="stocks")
+
+
+class StockCodeHistory(Base):
+    """종목명·시장·단축코드·상태 변경 이력."""
+
+    __tablename__ = "stock_code_history"
+    __table_args__ = (Index("ix_stock_hist_stock", "stock_id", "detected_at"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    stock_id: Mapped[int] = mapped_column(ForeignKey("stocks.id", ondelete="CASCADE"))
+    field: Mapped[str] = mapped_column(String(32))
+    old_value: Mapped[str | None] = mapped_column(Text)
+    new_value: Mapped[str | None] = mapped_column(Text)
+    effective_date: Mapped[date | None] = mapped_column(Date)  # 제공처 기준일
+    source: Mapped[str] = mapped_column(String(32))
+    detected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class MarketCalendar(Base):
+    __tablename__ = "market_calendar"
+
+    trade_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    market: Mapped[str] = mapped_column(String(16), primary_key=True, default="KRX")
+    is_open: Mapped[bool] = mapped_column(Boolean)
+    source: Mapped[str] = mapped_column(String(32))
+    note: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# ════════════════════════════════════════════════════════════
+# 시세
+# ════════════════════════════════════════════════════════════
+
+
+class StockPriceDaily(Base):
+    """일별 시세. 제공처·수정주가 여부별로 별도 행을 저장한다."""
+
+    __tablename__ = "stock_prices_daily"
+    __table_args__ = (Index("ix_prices_date", "trade_date"),)
+
+    stock_id: Mapped[int] = mapped_column(ForeignKey("stocks.id", ondelete="CASCADE"), primary_key=True)
+    trade_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    provider_code: Mapped[str] = mapped_column(String(32), primary_key=True)
+    adjusted: Mapped[bool] = mapped_column(Boolean, primary_key=True)
+    open: Mapped[Decimal | None] = mapped_column(Numeric(20, 4))
+    high: Mapped[Decimal | None] = mapped_column(Numeric(20, 4))
+    low: Mapped[Decimal | None] = mapped_column(Numeric(20, 4))
+    close: Mapped[Decimal | None] = mapped_column(Numeric(20, 4))
+    change: Mapped[Decimal | None] = mapped_column(Numeric(20, 4))
+    change_rate: Mapped[Decimal | None] = mapped_column(Numeric(12, 4))  # %
+    volume: Mapped[int | None] = mapped_column(BigInteger)  # 주
+    trading_value: Mapped[int | None] = mapped_column(Numeric(24, 0))  # 원
+    market_cap: Mapped[int | None] = mapped_column(Numeric(24, 0))  # 원
+    listed_shares: Mapped[int | None] = mapped_column(BigInteger)
+    extra: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    raw_object_id: Mapped[int | None] = mapped_column(ForeignKey("storage_objects.id"))
+    quality_status: Mapped[str] = mapped_column(String(16), default="unchecked")
+    collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+# ════════════════════════════════════════════════════════════
+# 거시경제(ECOS)
+# ════════════════════════════════════════════════════════════
+
+
+class EconomicIndicatorCatalog(TimestampMixin, Base):
+    """수집 대상 경제지표 정의. 코드는 ECOS StatisticItemList 로 검증 후 verified=True."""
+
+    __tablename__ = "economic_indicator_catalog"
+    __table_args__ = (UniqueConstraint("stat_code", "item_code1", "item_code2", "cycle"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    key: Mapped[str] = mapped_column(String(64), unique=True)  # 내부 식별자 (예: base_rate)
+    name: Mapped[str] = mapped_column(String(200))
+    category: Mapped[str] = mapped_column(String(32))  # rate | fx | price | growth | money | sentiment
+    stat_code: Mapped[str] = mapped_column(String(16))
+    item_code1: Mapped[str] = mapped_column(String(32))
+    item_code2: Mapped[str] = mapped_column(String(32), default="", server_default="")
+    cycle: Mapped[str] = mapped_column(String(2))  # D M Q A SM S
+    unit: Mapped[str | None] = mapped_column(String(64))
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    notes: Mapped[str | None] = mapped_column(Text)
+
+
+class EconomicIndicatorValue(Base):
+    __tablename__ = "economic_indicators"
+
+    catalog_id: Mapped[int] = mapped_column(
+        ForeignKey("economic_indicator_catalog.id", ondelete="CASCADE"), primary_key=True
+    )
+    period: Mapped[str] = mapped_column(String(10), primary_key=True)  # ECOS TIME (20240131, 202401, 2024Q1 …)
+    value: Mapped[Decimal | None] = mapped_column(Numeric(30, 8))
+    unit: Mapped[str | None] = mapped_column(String(64))
+    raw_object_id: Mapped[int | None] = mapped_column(ForeignKey("storage_objects.id"))
+    first_collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class EconomicIndicatorRevision(Base):
+    """값이 바뀐 경우 이전 값을 보존(당시 알 수 있었던 정보 재현용)."""
+
+    __tablename__ = "economic_indicator_revisions"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    catalog_id: Mapped[int] = mapped_column(ForeignKey("economic_indicator_catalog.id", ondelete="CASCADE"))
+    period: Mapped[str] = mapped_column(String(10))
+    old_value: Mapped[Decimal | None] = mapped_column(Numeric(30, 8))
+    new_value: Mapped[Decimal | None] = mapped_column(Numeric(30, 8))
+    detected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -1,0 +1,20 @@
+# 비밀정보
+.env
+.env.*
+!.env.example
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+# 데이터(원본 스풀 등)
+var/
+backend/var/
+# Node
+node_modules/
+.next/
+frontend/out/
+*.tsbuildinfo
+next-env.d.ts

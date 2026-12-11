@@ -1,0 +1,43 @@
+"""FastAPI 애플리케이션."""
+
+from __future__ import annotations
+
+from fastapi import Depends, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app import __version__
+from app.api.deps import get_db
+from app.api.routes import admin, auth
+from app.core.config import get_settings
+from app.core.security import configure_logging
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+    configure_logging(settings.log_level, settings.secret_values())
+    app = FastAPI(
+        title="이야기가 있는 금융 API",
+        version=__version__,
+        docs_url="/api/docs" if settings.app_env != "production" else None,
+        openapi_url="/api/openapi.json" if settings.app_env != "production" else None,
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[o.strip() for o in settings.cors_origins.split(",") if o.strip()],
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    app.include_router(auth.router)
+    app.include_router(admin.router)
+
+    @app.get("/api/health", tags=["system"])
+    def health(db: Session = Depends(get_db)) -> dict:
+        db.execute(text("select 1"))
+        return {"status": "ok", "version": __version__}
+
+    return app
+
+
+app = create_app()

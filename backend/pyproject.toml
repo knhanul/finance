@@ -1,0 +1,51 @@
+[project]
+name = "nuni-finance-backend"
+version = "0.1.0"
+description = "이야기가 있는 금융(NUNI FINANCE) 백엔드: 데이터 수집·정제·관리 API"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.30",
+  "sqlalchemy>=2.0",
+  "alembic>=1.13",
+  "psycopg[binary]>=3.2",
+  "pydantic>=2.7",
+  "pydantic-settings>=2.3",
+  "httpx>=0.27",
+  "python-multipart>=0.0.9",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "respx>=0.21"]
+
+[project.scripts]
+nuni = "app.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+  "mock: 외부 API를 호출하지 않는 Mock 테스트 (실제 API 연동 검증이 아님)",
+  "db: PostgreSQL 테스트 데이터베이스가 필요한 테스트",
+  "live: 실제 인증키로 외부 API를 호출하는 테스트 (NUNI_LIVE_TESTS=1 일 때만 실행)",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B"]
+ignore = ["B008"]  # FastAPI Depends 기본값 패턴
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["E501"]
+
+[tool.ruff.lint.isort]
+known-third-party = ["alembic"]
