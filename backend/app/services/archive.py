@@ -175,3 +175,82 @@ def range_info(session: Session) -> dict[str, Any]:
         out[m] = {"first": rows[0].isoformat() if rows[0] else None, "last": rows[1].isoformat() if rows[1] else None,
                   "days": rows[2], "with_features": rows[3]}
     return out
+
+
+# ── 과거 유사 시장 ─────────────────────────────────────────────
+def similar(session: Session, market: str, d: date | None = None, *, k: int = 5,
+            features: list[str] | None = None, exclude_days: int = 60, min_gap: int = 20) -> dict[str, Any]:
+    """기준일과 특징값이 가까운 과거 날짜(기준일보다 앞선 날만).
+
+    - 특징값을 후보 전체 기준으로 표준화(z)한 뒤 가중 유클리드 거리.
+    - 기준일 직전 exclude_days 거래일은 제외(같은 흐름의 연장이라 의미 없음), 고른 날끼리 min_gap 거래일 이상 떨어뜨림.
+    """
+    if market not in MARKETS:
+        raise ValueError("market 은 KOSPI 또는 KOSDAQ")
+    feats = features or list(FEATURES)
+    bad = [f for f in feats if f not in FEATURES]
+    if bad or not feats:
+        raise ValueError(f"알 수 없는 특징값: {', '.join(bad) or '없음'}")
+    if not 1 <= k <= 20:
+        raise ValueError("k 는 1~20")
+    rows = snapshot_rows(session, market)
+    if not rows:
+        return {"available": False, "reason": "저장된 시장 스냅샷이 없습니다(archive.snapshots 먼저 실행)"}
+    pos = {r.trade_date: i for i, r in enumerate(rows)}
+    qd = d if d in pos else max((x for x in pos if d is None or x <= d), default=None)
+    if qd is None:
+        return {"available": False, "reason": "기준일 이전 스냅샷이 없습니다"}
+    qi = pos[qd]
+    q = rows[qi].features
+    use = [f for f in feats if f in q]
+    if len(use) < max(2, len(feats) // 2):
+        return {"available": False, "trade_date": qd.isoformat(),
+                "reason": "기준일의 특징값이 부족합니다(이력 60거래일 이상 필요)"}
+    cands = [i for i in range(0, qi - exclude_days + 1) if all(f in rows[i].features for f in use)]
+    out: dict[str, Any] = {"available": True, "market": market, "trade_date": qd.isoformat(), "features_used": use,
+                           "query": {f: q[f] for f in use}, "candidates": len(cands), "version": VERSION,
+                           "datasets": [DS_PRICES]}
+    if not cands:
+        return out | {"matches": [], "summary": {},
+                      "notes": ["비교할 과거 이력이 부족합니다(기준일보다 60거래일 이상 앞선 자료가 필요)."]}
+    stats = {}
+    for f in use:
+        vals = [rows[i].features[f] for i in cands] + [q[f]]
+        sd = statistics.pstdev(vals)
+        stats[f] = (statistics.fmean(vals), sd if sd > 1e-9 else 1.0)
+    wsum = sum(FEATURES[f]["weight"] for f in use)
+
+    def dist(i: int) -> float:
+        return math.sqrt(sum(FEATURES[f]["weight"] * ((rows[i].features[f] - q[f]) / stats[f][1]) ** 2
+                             for f in use) / wsum)
+
+    scored = sorted(((dist(i), i) for i in cands))
+    picked: list[tuple[float, int]] = []
+    for dv, i in scored:
+        if all(abs(i - j) >= min_gap for _, j in picked):
+            picked.append((dv, i))
+        if len(picked) >= k:
+            break
+    matches = []
+    for dv, i in picked:
+        r = rows[i]
+        matches.append({"trade_date": r.trade_date.isoformat(), "distance": round(dv, 3),
+                        "features": {f: r.features[f] for f in use},
+                        "z_gap": {f: round((r.features[f] - q[f]) / stats[f][1], 2) for f in use},
+                        "forward": forward(rows, i)})
+    summary: dict[str, Any] = {}
+    for h in HORIZONS:
+        vals = [m["forward"][str(h)] for m in matches if m["forward"][str(h)] is not None]
+        summary[str(h)] = {"n": len(vals), "avg": round(statistics.fmean(vals), 2) if vals else None,
+                           "median": round(statistics.median(vals), 2) if vals else None,
+                           "up": sum(1 for v in vals if v > 0), "min": min(vals) if vals else None,
+                           "max": max(vals) if vals else None}
+    notes = ["비슷했던 날의 이후 흐름은 참고 자료일 뿐 앞으로를 예측하지 않습니다.",
+             f"표본은 {len(matches)}개뿐이라 우연의 영향이 큽니다."]
+    if len(cands) < 250:
+        notes.append(f"비교 가능한 과거가 {len(cands)}거래일로 짧습니다. 이력이 쌓일수록 결과가 달라질 수 있습니다.")
+    if matches and matches[0]["distance"] > 1.0:
+        notes.append("가장 가까운 날도 차이가 큽니다(표준화 거리 1 초과). "
+                     "뚜렷하게 비슷한 과거는 없다고 보는 편이 맞습니다.")
+    return out | {"matches": matches, "summary": summary, "notes": notes,
+                  "current_forward": forward(rows, qi)}

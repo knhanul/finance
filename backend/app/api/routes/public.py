@@ -411,3 +411,23 @@ def timemachine_public(date_: date | None = Query(None, alias="date"), db: Sessi
     out["hidden_sections"] = hidden_sections
     out |= {"blocked": False, "available": True}
     return out
+
+
+@router.get("/similar")
+def similar_public(market: str = Query("KOSPI", pattern="^(KOSPI|KOSDAQ)$"),
+                   date_: date | None = Query(None, alias="date"), k: int = Query(5, ge=1, le=20),
+                   features: str | None = None, db: Session = Depends(get_db)) -> dict:
+    """과거 유사 시장(기준일보다 앞선 날만). 시세 데이터셋 공개 권한 필요."""
+    from app.services import archive
+
+    hidden = blocked(db, [DS_PRICES], "public_web")
+    if hidden:
+        return _blocked(hidden)
+    feats = [f for f in features.split(",") if f] if features else None
+    try:
+        out = archive.similar(db, market, date_, k=k, features=feats)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    out |= {"blocked": False, "feature_defs": archive.FEATURES,
+            "stories": [_story_public(s) for s in _visible_stories(db, "historical-analysis", 3)]}
+    return out

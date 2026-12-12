@@ -2,6 +2,7 @@ import Link from "next/link";
 import { PublicShell } from "@/components/public";
 
 const ITEMS = [
+  { href: "/similar", title: "과거 유사 시장", desc: "지금과 최근 수익률·상승 종목 비율·변동성·고점 대비 하락폭이 비슷했던 과거 날짜를 찾고, 그 뒤 시장의 흐름을 보여줍니다. 예측이 아닙니다." },
   { href: "/timemachine", title: "금융 타임머신", desc: "날짜를 고르면 그날의 시장·주도주·테마·경제 지표·해설을 당시 저장된 결과로 다시 보여주고, 그 뒤에 일어난 일을 따로 보여줍니다." },
 ];
 

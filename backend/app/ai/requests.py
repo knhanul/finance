@@ -392,6 +392,31 @@ def build_hidden_growth(session: Session, d: date) -> Built:
     return Built(req, datasets, excluded)
 
 
+def build_historical_analysis(session: Session, d: date) -> Built:
+    """과거 유사 시장(특징값이 가까운 과거 날짜와 그 뒤 흐름) → 해설. 예측이 아님."""
+    from app.services import archive
+
+    datasets, excluded = _gate(session, [DS_PRICES], [])
+    markets = {}
+    for m in archive.MARKETS:
+        r = archive.similar(session, m, d, k=5)
+        if r.get("available") and r.get("matches"):
+            markets[m] = {k: r[k] for k in ("trade_date", "query", "candidates", "matches", "summary", "notes")}
+    if not markets:
+        raise LookupError(f"{d} 유사 시장 결과가 없습니다(archive.snapshots 실행·이력 확인)")
+    req = _base("historical-analysis", d, datasets, excluded)
+    req["subject"] = {"markets": list(markets), "horizons_days": list(archive.HORIZONS)}
+    req["metrics"] = {
+        "markets": markets,
+        "feature_labels": {k: v["label"] for k, v in archive.FEATURES.items()},
+        "method_note": ("특징값(최근 5·20·60일 수익률, 대형주와 중간 종목의 수익률 차, 상승 종목 비율, 변동성, "
+                        "거래대금 변화, 250일 고점 대비 하락폭)을 표준화해 거리가 가까운 과거 날짜를 고름. "
+                        "forward 는 그 날짜 이후 5·20·60·120거래일의 시가총액 가중 종목 수익률(%). "
+                        "표본이 작고 예측이 아님."),
+    }
+    return Built(req, datasets, excluded)
+
+
 SUBJECT_TYPES = {"theme-classification", "theme-discovery"}
 BUILDERS: dict[str, Callable[..., Built]] = {
     "market-summary": build_market_summary,
@@ -402,6 +427,7 @@ BUILDERS: dict[str, Callable[..., Built]] = {
     "theme-classification": build_theme_classification,
     "theme-discovery": build_theme_discovery,
     "hidden-growth": build_hidden_growth,
+    "historical-analysis": build_historical_analysis,
 }
 JOB_TYPE_LABELS = {
     "market-summary": "시장 종합 해설",
@@ -412,4 +438,5 @@ JOB_TYPE_LABELS = {
     "theme-classification": "기업별 테마 분류",
     "theme-discovery": "신규 테마 조사",
     "hidden-growth": "숨은 상승주 해설",
+    "historical-analysis": "과거 유사 시장 해설",
 }
