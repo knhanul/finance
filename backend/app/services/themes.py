@@ -17,7 +17,6 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.timeutil import now_utc, today_kst
-from app.services.business_reports import SECTION_LABELS
 from app.db.models import (
     BusinessReport,
     BusinessReportSection,
@@ -28,6 +27,7 @@ from app.db.models import (
     ThemeRelationship,
     ThemeStock,
 )
+from app.services.business_reports import SECTION_LABELS
 
 LEVELS = {1: "대분류", 2: "중분류", 3: "세부"}
 STATUSES = {"active": "운영", "candidate": "후보(검토 전)", "historical": "과거 테마", "merged": "병합됨"}

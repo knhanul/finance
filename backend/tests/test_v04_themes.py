@@ -9,12 +9,10 @@ from datetime import date, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from pydantic import SecretStr
 from sqlalchemy import select
 
 from app.api.deps import get_session_factory
 from app.core.config import get_settings
-from app.core.security import hash_password
 from app.core.timeutil import today_kst
 from app.db.models import (
     BusinessReport,
@@ -27,7 +25,7 @@ from app.db.models import (
 )
 from app.services import business_reports as br
 from app.services import themes as th
-from tests.conftest import make_settings
+from tests.conftest import make_settings, session_cookie
 from tests.test_v04 import _doc_zip, _seed_companies
 
 pytestmark = [pytest.mark.db]
@@ -184,13 +182,12 @@ def test_split(tdb):
 def client(tdb, tmp_path):
     from app.api.main import create_app
 
-    settings = make_settings(tmp_path, admin_password_hash=SecretStr(hash_password("very-long-password")))
+    settings = make_settings(tmp_path)
     app = create_app()
     app.dependency_overrides[get_settings] = lambda: settings
     app.dependency_overrides[get_session_factory] = lambda: tdb
     c = TestClient(app)
-    tok = c.post("/api/auth/login", json={"username": "admin", "password": "very-long-password"}).json()
-    c.admin = {"Authorization": f"Bearer {tok['access_token']}"}  # type: ignore[attr-defined]
+    c.admin = session_cookie(settings)  # type: ignore[attr-defined]
     return c
 
 
