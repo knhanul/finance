@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { LineChart } from "@/components/charts";
 import { BlockedNote, Change, Empty, H2, PublicShell } from "@/components/public";
+import { WatchButton } from "@/components/watch-button";
 import { TempBar } from "@/components/theme-charts";
 import { fmtAsOf, fmtKrw, num, publicApi, RELATION_LABELS, type ThemeDetail } from "@/lib/public";
 
@@ -33,6 +34,7 @@ export function ThemeView() {
               {d.theme.status === "historical" && " · 지나간 테마"}
             </p>
             <h1 className="mt-1 font-serif text-3xl font-semibold">{d.theme.name}</h1>
+            <div className="mt-2"><WatchButton itemType="theme" refId={d.theme.slug} /></div>
             {d.theme.description && <p className="mt-2 max-w-3xl text-[15px] leading-7">{d.theme.description}</p>}
             {d.theme.children.length > 0 && (
               <p className="mt-2 text-sm text-muted">세부 테마: {d.theme.children.map((c, i) => <span key={c.slug}>{i > 0 && " · "}<Link href={`/themes/${c.slug}`} className="hover:underline">{c.name}</Link></span>)}</p>

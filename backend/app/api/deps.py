@@ -57,3 +57,17 @@ def require_admin(request: Request, user: dict | None = Depends(current_user),
             raise HTTPException(status.HTTP_403_FORBIDDEN, "허용되지 않은 출처의 요청입니다")
     # 감사 기록용 사용자 식별자(누니 회원 ID)
     return "nuni:" + user["sub"]
+
+
+def require_user(request: Request, user: dict | None = Depends(current_user),
+                 settings: Settings = Depends(get_settings)) -> dict:
+    """개인 기능(관심 목록·알림·텔레그램) 가드: 로그인한 회원만. 쓰기 요청은 Origin 확인."""
+    if not settings.secret_key:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "SECRET_KEY 미설정: 로그인 기능 비활성")
+    if not user:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "로그인이 필요합니다")
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        origin = request.headers.get("origin")
+        if origin and origin.rstrip("/") not in _allowed_origins(settings):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "허용되지 않은 출처의 요청입니다")
+    return user

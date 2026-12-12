@@ -1126,3 +1126,95 @@ class CompanyRelationship(Base):
     reviewed_by: Mapped[str | None] = mapped_column(String(64))
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# ── v0.7 개인화 ────────────────────────────────────────────────
+class User(Base):
+    """누니 ID 로 로그인한 회원. 개인 설정·텔레그램 연결만 담는다(비밀번호 없음).
+
+    이메일은 누니 ID 가 준 값을 그대로 두며 다른 회원·공개 화면에 보이지 않는다.
+    """
+
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    nuni_sub: Mapped[str] = mapped_column(String(64), unique=True)
+    nickname: Mapped[str | None] = mapped_column(String(100))
+    email: Mapped[str | None] = mapped_column(String(200))
+    # {"price_move_pct": 5, "alerts": {...}, "telegram": {"daily": bool, "weekly": bool, "alerts": bool}}
+    settings: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    telegram_chat_id: Mapped[str | None] = mapped_column(String(32))
+    telegram_linked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    telegram_code_hash: Mapped[str | None] = mapped_column(String(64))  # 연결 코드는 해시만 저장
+    telegram_code_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class WatchlistItem(Base):
+    """관심 종목·관심 테마."""
+
+    __tablename__ = "watchlist_items"
+    __table_args__ = (UniqueConstraint("user_id", "item_type", "ref"), Index("ix_watchlist_ref", "item_type", "ref"))
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    item_type: Mapped[str] = mapped_column(String(8))  # stock | theme
+    ref: Mapped[str] = mapped_column(String(80))  # 종목코드 | 테마 slug
+    note: Mapped[str | None] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class UserNotification(Base):
+    """관심 종목·테마 변화 알림. 생성 때 공개 권한을 확인하고, 보여줄 때 다시 확인한다(datasets)."""
+
+    __tablename__ = "user_notifications"
+    __table_args__ = (UniqueConstraint("user_id", "dedupe_key"), Index("ix_user_notif_user", "user_id", "created_at"))
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(24))  # price_move | leader_event | hidden_new | theme_lifecycle | ...
+    item_type: Mapped[str] = mapped_column(String(8))
+    ref: Mapped[str] = mapped_column(String(80))
+    trade_date: Mapped[date] = mapped_column(Date)
+    title: Mapped[str] = mapped_column(Text)
+    body: Mapped[str | None] = mapped_column(Text)
+    link: Mapped[str | None] = mapped_column(String(200))
+    datasets: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    dedupe_key: Mapped[str] = mapped_column(String(120))
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    telegram_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class FinanceReport(Base):
+    """일간·주간 금융 리포트. 만든 시점의 저장 결과를 그대로 보관한다(섹션마다 datasets)."""
+
+    __tablename__ = "finance_reports"
+    __table_args__ = (UniqueConstraint("kind", "period_end"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(8))  # daily | weekly
+    period_start: Mapped[date] = mapped_column(Date)
+    period_end: Mapped[date] = mapped_column(Date)
+    title: Mapped[str] = mapped_column(Text)
+    sections: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    version: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())
+
+
+class TelegramDelivery(Base):
+    """텔레그램 발송 기록(본문 없이 종류·결과만). 같은 브리핑을 두 번 보내지 않기 위해 쓴다."""
+
+    __tablename__ = "telegram_deliveries"
+    __table_args__ = (UniqueConstraint("user_id", "kind", "period"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(16))  # daily | weekly | test
+    period: Mapped[str] = mapped_column(String(32))  # 기준일 등
+    status: Mapped[str] = mapped_column(String(16))  # sent | failed | skipped
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

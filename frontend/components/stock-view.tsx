@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { LineChart } from "@/components/charts";
 import { NetBars } from "@/components/leader-charts";
 import { BlockedNote, Change, Empty, H2, PublicShell } from "@/components/public";
+import { WatchButton } from "@/components/watch-button";
 import { type CompanyDetail, fmtKrw, fmtMetric, num, publicApi, RELATION_LABELS } from "@/lib/public";
 
 const SECTION_NAMES: Record<string, string> = {
@@ -58,6 +59,7 @@ export function StockView() {
             <h1 className="mt-1 font-serif text-3xl font-semibold">
               {d.stock.name} <span className="text-base font-normal text-muted">{d.stock.code} · {MARKET[d.stock.market ?? ""] ?? d.stock.market ?? "시장 미상"}{d.stock.security_label ? ` · ${d.stock.security_label}` : ""}</span>
             </h1>
+            <div className="mt-2"><WatchButton itemType="stock" refId={d.stock.code} /></div>
             <p className="mt-2 flex flex-wrap gap-1 text-xs">
               {d.stock.status !== "listed" && <span className="rounded border border-line px-1.5 text-muted">상장폐지</span>}
               {d.stock.is_administrative && <span className="rounded border border-line px-1.5 text-muted">관리종목</span>}

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app import __version__
 from app.api.deps import get_db
-from app.api.routes import admin, admin_analysis, admin_content, admin_themes, ai_worker, auth, public
+from app.api.routes import admin, admin_analysis, admin_content, admin_themes, ai_worker, auth, me, public
 from app.core.config import get_settings
 from app.core.security import configure_logging
 
@@ -36,6 +36,7 @@ def create_app() -> FastAPI:
     app.include_router(admin_analysis.router)
     app.include_router(admin_themes.router)
     app.include_router(public.router)
+    app.include_router(me.router)
 
     @app.get("/api/health", tags=["system"])
     def health(db: Session = Depends(get_db)) -> dict:
