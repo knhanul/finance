@@ -4,14 +4,17 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { MarketCard } from "@/components/market-blocks";
 import { BlockedNote, Change, Empty, H2, PublicShell } from "@/components/public";
-import { fmtAsOf, fmtPeriod, type Home, num, publicApi } from "@/lib/public";
+import { fmtAsOf, fmtPeriod, type Home, type LeadersResp, num, publicApi } from "@/lib/public";
 
 export default function HomePage() {
   const [data, setData] = useState<Home | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [leaders, setLeaders] = useState<LeadersResp | null>(null);
   useEffect(() => {
     publicApi<Home>("/api/public/home").then(setData).catch((e) => setError(e.message));
+    publicApi<LeadersResp>("/api/public/leaders?period=20").then(setLeaders).catch(() => setLeaders(null));
   }, []);
+  const lead = leaders && !leaders.blocked && leaders.available ? leaders : null;
 
   return (
     <PublicShell active="/">
@@ -57,6 +60,27 @@ export default function HomePage() {
             <p className="mt-4 text-right text-sm">
               <Link href="/market" className="border-b border-ink">시장의 흐름 자세히 →</Link>
             </p>
+          </section>
+
+          <section>
+            <H2 aside={lead ? `${lead.trade_date} · 20거래일 기준` : undefined}>현재 시장 주도주</H2>
+            {leaders?.blocked ? <BlockedNote message={leaders.message} datasets={leaders.datasets} /> : !lead ? (
+              <Empty>아직 계산된 주도주 순위가 없습니다.</Empty>
+            ) : (
+              <>
+                <ol className="grid gap-x-8 sm:grid-cols-2 [&>*]:min-w-0" style={{ fontVariantNumeric: "tabular-nums" }}>
+                  {lead.items.slice(0, 6).map((it) => (
+                    <li key={it.code} className="flex items-baseline gap-3 border-b border-line/60 py-2 text-sm">
+                      <span className="w-5 font-semibold">{it.rank_all}</span>
+                      <Link href={`/leaders/${it.code}`} className="min-w-0 flex-1 truncate hover:underline">{it.name}
+                        {it.labels.includes("new_leader") && <span className="ml-1 rounded bg-ink px-1 text-[11px] text-white">신규</span>}</Link>
+                      <span className="text-xs text-muted">시장 대비</span> <Change value={it.relative_pp} unit="%p" />
+                    </li>
+                  ))}
+                </ol>
+                <p className="mt-3 text-right text-sm"><Link href="/leaders" className="border-b border-ink">주도주 순위와 변화 →</Link></p>
+              </>
+            )}
           </section>
 
           <section>

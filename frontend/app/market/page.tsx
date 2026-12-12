@@ -4,12 +4,40 @@ import { useEffect, useState } from "react";
 import { LineChart } from "@/components/charts";
 import { MarketCard } from "@/components/market-blocks";
 import { BlockedNote, Change, Empty, H2, PublicShell } from "@/components/public";
-import { type Blocked, type MarketPublic, type StockBrief, num, publicApi } from "@/lib/public";
+import Link from "next/link";
+import { type Blocked, INVESTOR_LABELS, type MarketMetrics, type MarketPublic, type StockBrief, num, publicApi } from "@/lib/public";
 
 type MarketResp = { trade_date: string | null; dates: string[]; markets: Record<string, MarketPublic> };
 type IndicesResp = Blocked | { blocked: false; latest: string | null; series: Record<string, { name: string | null; points: { date: string; close: string; change_rate: string | null }[] }> };
 
 const INDEX_ORDER = ["0001", "1001", "2001"];
+
+function FlowLine({ flows }: { flows: MarketMetrics["investor_flows"] }) {
+  if (!flows.available) return <p className="text-sm text-muted">{flows.note ?? "데이터 없음"}</p>;
+  if (!flows.unit) return <p className="text-sm text-muted">{flows.note}</p>;
+  return (
+    <div className="text-sm">
+      <ul className="space-y-0.5" style={{ fontVariantNumeric: "tabular-nums" }}>
+        {(["foreign", "institution", "individual"] as const).map((k) => {
+          const a = flows.today[k];
+          const v = a.net_value;
+          return (
+            <li key={k} className="flex justify-between gap-3">
+              <span>{INVESTOR_LABELS[k]}</span>
+              <span className={v == null ? "text-muted" : v >= 0 ? "text-up" : "text-down"}>
+                {v == null ? "—" : `${v >= 0 ? "▲ 순매수" : "▼ 순매도"} ${(a.net_value_display ?? "").replace("-", "")}`}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-1 text-xs text-muted">
+        {flows.unit_source === "inferred" && "금액 단위는 종목별 자료로 자동 판정했습니다. "}
+        <Link href="/flows" className="border-b border-ink text-ink">돈의 흐름 자세히 →</Link>
+      </p>
+    </div>
+  );
+}
 
 function MoversTable({ title, rows }: { title: string; rows: StockBrief[] }) {
   return (
@@ -122,7 +150,7 @@ export default function MarketPage() {
                   )}
                 </p>
                 <h4 className="mb-1 mt-5 text-xs font-medium text-muted">투자자별 매매</h4>
-                <p className="text-sm text-muted">{v.metrics.investor_flows.note}</p>
+                <FlowLine flows={v.metrics.investor_flows} />
               </div>
               <div className="space-y-5">
                 <MoversTable title="거래대금 상위" rows={v.metrics.movers.top_trading_value.slice(0, 5)} />

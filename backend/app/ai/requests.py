@@ -16,7 +16,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai.licenses import LicenseBlockedError, blocked
-from app.db.models import EconomicIndicatorCatalog, EconomicIndicatorValue, MarketSummary
+from app.db.models import EconomicIndicatorCatalog, EconomicIndicatorValue, LeaderRun, MarketSummary
+from app.services import leaders as leader_svc
+from app.services.flows import DS_FLOWS
 from app.services.market import DS_INDEX, DS_MACRO, DS_PRICES, STATE_LABELS
 
 SCHEMA_VERSION = "1.0"
@@ -24,6 +26,7 @@ DATASET_TITLES = {
     DS_PRICES: "금융위원회 주식시세정보(공공데이터포털)",
     DS_INDEX: "한국투자증권 Open API 업종기간별시세",
     DS_MACRO: "한국은행 ECOS 통계",
+    DS_FLOWS: "한국투자증권 Open API 투자자별 매매동향",
 }
 
 
@@ -41,7 +44,7 @@ def _prev_summary(session: Session, d: date, market: str) -> MarketSummary | Non
                           .order_by(MarketSummary.trade_date.desc()).limit(1))
 
 
-def _compact_market(m: dict[str, Any], *, include_index: bool) -> dict[str, Any]:
+def _compact_market(m: dict[str, Any], *, include_index: bool, include_flows: bool = False) -> dict[str, Any]:
     out = {
         "index": m.get("index") if include_index else None,
         "breadth": m["breadth"],
@@ -55,6 +58,10 @@ def _compact_market(m: dict[str, Any], *, include_index: bool) -> dict[str, Any]
         "movers": {k: (v[:5] if isinstance(v, list) else v) for k, v in m["movers"].items()},
         "highs_lows": m["highs_lows"],
     }
+    flows = m.get("investor_flows") or {}
+    if include_flows and flows.get("available") and flows.get("unit"):
+        out["investor_flows"] = {k: flows.get(k) for k in ("today", "cumulative_5d", "cumulative_20d", "unit_label",
+                                                           "unit_source", "caution")}
     sectors = (m.get("sectors") or {}).get("items")
     if sectors:
         out["sectors"] = {"strongest": sectors[:3], "weakest": list(reversed(sectors[-3:])),
@@ -108,11 +115,13 @@ def build_market_summary(session: Session, d: date) -> Built:
     rows = {m: _summary(session, d, m) for m in ("KOSPI", "KOSDAQ")}
     if not any(rows.values()):
         raise LookupError(f"{d} 시장 종합 분석 결과가 없습니다(analysis.market_summary 먼저 실행)")
-    datasets, excluded = _gate(session, [DS_PRICES], [DS_INDEX])
+    has_flows = any(DS_FLOWS in (r.datasets or []) for r in rows.values() if r)
+    datasets, excluded = _gate(session, [DS_PRICES], [DS_INDEX] + ([DS_FLOWS] if has_flows else []))
     req = _base("market-summary", d, datasets, excluded)
-    inc_idx = DS_INDEX in datasets
+    inc_idx, inc_fl = DS_INDEX in datasets, DS_FLOWS in datasets
     req["subject"] = {"markets": [m for m, r in rows.items() if r]}
-    req["metrics"] = {"markets": {m: _compact_market(r.metrics, include_index=inc_idx) for m, r in rows.items() if r}}
+    req["metrics"] = {"markets": {m: _compact_market(r.metrics, include_index=inc_idx, include_flows=inc_fl)
+                                  for m, r in rows.items() if r}}
     req["states"] = {m: _states(r) for m, r in rows.items() if r}
     comps = {}
     for m in rows:
@@ -166,13 +175,59 @@ def build_macro_analysis(session: Session, d: date) -> Built:
     return Built(req, datasets, excluded)
 
 
+def build_market_leaders(session: Session, d: date) -> Built:
+    params = leader_svc.validate_params(leader_svc.active_version(session).params)
+    main = params["main_period"]
+    run = session.get(LeaderRun, (d, main))
+    if run is None:
+        raise LookupError(f"{d} 주도주 계산 결과가 없습니다(analysis.leaders 먼저 실행)")
+    # 점수·순위는 계산에 쓴 모든 데이터셋(시세·지수·수급)에서 파생되므로 모두 필수로 확인한다
+    datasets, excluded = _gate(session, list(run.datasets), [])
+    view = leader_svc.leaders_view(session, d, main, limit=params["top_n"])
+
+    def strip(it: dict[str, Any]) -> dict[str, Any]:
+        keep = ("code", "name", "market", "rank_all", "ref_rank", "rank_change", "score", "coverage_pct",
+                "labels", "relative_pp", "stock_return_pct", "trading_value_avg_display", "sector_name")
+        return {k: it.get(k) for k in keep}
+
+    req = _base("market-leaders", d, datasets, excluded)
+    req["subject"] = {"period_days": main, "top_n": params["top_n"]}
+    req["metrics"] = {
+        "leaders": [strip(i) for i in view.get("items", [])],
+        "ref_date": view.get("ref_date"),
+        "benchmarks": (run.meta or {}).get("benchmarks") if DS_INDEX in datasets else None,
+        "weights": params["weights"],
+        "score_note": ("점수는 기간 수익률·거래대금·수급·지속성·업종 지표의 백분위를 가중 평균한 0~100 값. "
+                       "확보되지 않은 지표는 제외하고 재정규화함(coverage_pct). 투자 추천이 아님."),
+    }
+    rotation = leader_svc.rotation_view(session, d, main)
+    if rotation.get("available"):
+        req["metrics"]["rotation"] = {k: rotation[k] for k in ("from", "to", "entered", "exited", "turnover_pct")}
+    events = [e for e in leader_svc.events_view(session, d, days=1, period=main)
+              if e["event_type"] in ("new_leader", "exit", "strengthening", "weakening", "rotation")]
+    req["states"] = {"events": [{k: e.get(k) for k in ("event_type", "label", "code", "name", "rank", "ref_rank",
+                                                       "new_codes", "exited_codes") if e.get(k) is not None}
+                                for e in events]}
+    other = {}
+    for n in (5, 60):
+        if n in params["periods"] and n != main:
+            v = leader_svc.leaders_view(session, d, n, limit=10)
+            if v.get("available"):
+                other[f"{n}d"] = [{k: i.get(k) for k in ("code", "name", "rank_all", "relative_pp")}
+                                  for i in v["items"]]
+    req["comparisons"] = {"other_periods_top10": other}
+    return Built(req, datasets, excluded)
+
+
 BUILDERS: dict[str, Callable[[Session, date], Built]] = {
     "market-summary": build_market_summary,
     "daily-story": build_daily_story,
     "macro-analysis": build_macro_analysis,
+    "market-leaders": build_market_leaders,
 }
 JOB_TYPE_LABELS = {
     "market-summary": "시장 종합 해설",
     "daily-story": "오늘의 금융 이야기",
     "macro-analysis": "경제지표 해설",
+    "market-leaders": "주도주 변화 해설",
 }

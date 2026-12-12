@@ -58,6 +58,17 @@ market_summaries ──ai_transfer 확인──▶ ai_jobs(queued)
 
 스케줄(KST): 휴장일 07:00, 업종 07:35, 시장 종합 14:30, AI 시장 해설 14:40, 오늘의 이야기 14:45, 지수 15:50.
 
+## 3-2. 데이터 흐름 (v0.3 추가)
+
+```text
+KIS 투자자 매매동향(시장·종목) ──▶ market_investor_flows / investor_flows_daily
+시세 + 지수 + 수급 + 업종 ──▶ analysis.leaders (ls-N) ──▶ leader_runs / leader_scores / leader_events
+신규 주도주·주도권 교체 ──▶ ai_jobs(market-leaders, 날짜당 1회) ──▶ Worker ──▶ 검증 ──▶ 발행
+공개 화면 /leaders · /leaders/[code] · /flows, 관리자 /admin/leaders
+```
+
+추가 스케줄(KST): 시장별 수급 14:05, 종목별 수급 14:10, 주도주 계산 14:35, AI 주도주 해설 14:50.
+
 ## 4. 모듈 경계
 
 | 계층 | 위치 | 규칙 |

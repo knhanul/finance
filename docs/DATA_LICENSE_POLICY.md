@@ -21,7 +21,7 @@
 
 ## 3. 등록된 데이터셋 (seed)
 
-`kis/domestic_quotes`, `kis/master_file`, `public_data/stock_price_info`, `public_data/krx_listed_info`, `dart/corp_code`, `dart/company`, `dart/disclosure_list`, `ecos/statistics` — 전부 `unverified` 로 시작한다.
+`kis/domestic_quotes`, `kis/master_file`, `public_data/stock_price_info`, `public_data/krx_listed_info`, `dart/corp_code`, `dart/company`, `dart/disclosure_list`, `ecos/statistics`, `kis/investor_flows`(v0.3) — 전부 `unverified` 로 시작한다.
 
 ### v0.2 기능별 사용 데이터셋
 
@@ -29,6 +29,8 @@
 |---|---|
 | 일별 시세 기반 시장 종합(등락·거래대금·상위 종목) | `public_data/stock_price_info` |
 | 지수·휴장일·업종 | `kis/domestic_quotes` |
+| 투자자 매매동향(시장·종목) | `kis/investor_flows` (v0.3 추가) |
+| 주도주 점수·순위 | 계산에 쓴 모든 데이터셋(시세·지수·수급). 공개·AI 전달 모두 **전부 허용**이어야 함(파생값이므로) |
 | 거시 지표 | `ecos/statistics` |
 
 공개 홈·시장·거시 화면과 AI 작업은 위 데이터셋의 `public_web`/`ai_transfer` 를 각각 `allowed`(또는 `conditional`)로 바꾸기 전까지 “권한 확인 전” 안내만 표시한다.

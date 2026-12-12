@@ -641,3 +641,126 @@ class AiStoryEvent(Base):
     actor: Mapped[str | None] = mapped_column(String(100))
     detail: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# ════════════════════════════════════════════════════════════
+# v0.3 — 투자자 수급·주도주
+# ════════════════════════════════════════════════════════════
+
+
+class InvestorFlowDaily(Base):
+    """종목별 투자자 매매동향(일별). KIS investor-trade-by-stock-daily(FHPTJ04160001).
+
+    수량(주)은 단위가 명확하므로 분석에는 `순매수 수량 × 종가` 추정 금액을 쓴다.
+    제공처의 순매수 대금 원값은 단위 실측 전이므로 *_value_raw 로만 보존한다.
+    """
+
+    __tablename__ = "investor_flows_daily"
+    __table_args__ = (Index("ix_investor_flows_date", "trade_date"),)
+
+    stock_id: Mapped[int] = mapped_column(ForeignKey("stocks.id"), primary_key=True)
+    trade_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    provider_code: Mapped[str] = mapped_column(String(32), primary_key=True)
+    close: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    foreign_net_qty: Mapped[int | None] = mapped_column(BigInteger)
+    institution_net_qty: Mapped[int | None] = mapped_column(BigInteger)
+    individual_net_qty: Mapped[int | None] = mapped_column(BigInteger)
+    foreign_net_value_raw: Mapped[Decimal | None] = mapped_column(Numeric(24, 0))
+    institution_net_value_raw: Mapped[Decimal | None] = mapped_column(Numeric(24, 0))
+    individual_net_value_raw: Mapped[Decimal | None] = mapped_column(Numeric(24, 0))
+    extra: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class MarketInvestorFlow(Base):
+    """시장별 투자자 매매동향(일별). KIS inquire-investor-daily-by-market(FHPTJ04040000)."""
+
+    __tablename__ = "market_investor_flows"
+
+    market: Mapped[str] = mapped_column(String(16), primary_key=True)  # KOSPI | KOSDAQ
+    trade_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    provider_code: Mapped[str] = mapped_column(String(32), primary_key=True)
+    foreign_net_qty: Mapped[int | None] = mapped_column(BigInteger)
+    institution_net_qty: Mapped[int | None] = mapped_column(BigInteger)
+    individual_net_qty: Mapped[int | None] = mapped_column(BigInteger)
+    foreign_net_value_raw: Mapped[Decimal | None] = mapped_column(Numeric(24, 0))
+    institution_net_value_raw: Mapped[Decimal | None] = mapped_column(Numeric(24, 0))
+    individual_net_value_raw: Mapped[Decimal | None] = mapped_column(Numeric(24, 0))
+    extra: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AnalysisAlgorithmVersion(Base):
+    """분석 알고리즘 파라미터 버전(가중치·임계값). 결과 행은 사용한 버전 id 를 기록한다."""
+
+    __tablename__ = "analysis_algorithm_versions"
+    __table_args__ = (UniqueConstraint("kind", "version"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(32))  # leader
+    version: Mapped[str] = mapped_column(String(16))  # ls-1, ls-2 …
+    params: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    active: Mapped[bool] = mapped_column(Boolean, default=False)
+    note: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str | None] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class LeaderRun(Base):
+    """기준일·기간별 주도주 계산 실행 정보(벤치마크, 대상 수, 사용 데이터셋)."""
+
+    __tablename__ = "leader_runs"
+
+    trade_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    period: Mapped[int] = mapped_column(Integer, primary_key=True)  # 1 | 5 | 20 | 60 | 120 거래일
+    algorithm_version_id: Mapped[int] = mapped_column(ForeignKey("analysis_algorithm_versions.id"))
+    universe: Mapped[int] = mapped_column(Integer)
+    ranked: Mapped[int] = mapped_column(Integer)
+    datasets: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    meta: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                  onupdate=func.now())
+
+
+class LeaderScore(Base):
+    """종목별 주도주 점수·순위(일별 저장 → 순위 이력·교체 추적·백테스트)."""
+
+    __tablename__ = "leader_scores"
+    __table_args__ = (
+        Index("ix_leader_scores_rank", "trade_date", "period", "rank_all"),
+        Index("ix_leader_scores_stock", "stock_id", "period", "trade_date"),
+    )
+
+    trade_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    period: Mapped[int] = mapped_column(Integer, primary_key=True)
+    stock_id: Mapped[int] = mapped_column(ForeignKey("stocks.id"), primary_key=True)
+    algorithm_version_id: Mapped[int] = mapped_column(ForeignKey("analysis_algorithm_versions.id"))
+    market: Mapped[str] = mapped_column(String(16))
+    size_bucket: Mapped[str] = mapped_column(String(8))  # large | mid | small
+    score: Mapped[float | None] = mapped_column(Float)  # 0~100, 확보 지표만으로 재정규화
+    coverage_pct: Mapped[float] = mapped_column(Float)  # 적용된 가중치 합 / 전체 가중치 합
+    components: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    applied_weights: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    rank_all: Mapped[int | None] = mapped_column(Integer)  # 최소 확보율·거래대금 미달이면 None
+    rank_market: Mapped[int | None] = mapped_column(Integer)
+    rank_size: Mapped[int | None] = mapped_column(Integer)
+    labels: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+
+
+class LeaderEvent(Base):
+    """주도주 변화 사건(신규·강화·약화·이탈·교체). 같은 사건은 한 번만 기록한다."""
+
+    __tablename__ = "leader_events"
+    __table_args__ = (UniqueConstraint("trade_date", "period", "event_type", "stock_id",
+                                       name="uq_leader_events", postgresql_nulls_not_distinct=True),
+                      Index("ix_leader_events_date", "trade_date"))
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    trade_date: Mapped[date] = mapped_column(Date)
+    period: Mapped[int] = mapped_column(Integer)
+    # new_leader | candidate | strengthening | weakening | exit | rotation(시장 단위 사건은 stock_id 없음)
+    event_type: Mapped[str] = mapped_column(String(24))
+    stock_id: Mapped[int | None] = mapped_column(ForeignKey("stocks.id"))
+    detail: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    ai_job_id: Mapped[int | None] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

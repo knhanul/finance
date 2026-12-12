@@ -1,0 +1,162 @@
+"""관리자 API — v0.3 투자자 수급·주도주(가중치 버전 관리 포함)."""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_db, require_admin
+from app.db.models import (
+    AnalysisAlgorithmVersion,
+    InvestorFlowDaily,
+    LeaderRun,
+    MarketInvestorFlow,
+    SystemSetting,
+)
+from app.services import flows, leaders, market
+
+router = APIRouter(prefix="/api/admin", tags=["admin-analysis"], dependencies=[Depends(require_admin)])
+
+
+def _version_dict(v: AnalysisAlgorithmVersion) -> dict[str, Any]:
+    return {"id": v.id, "version": v.version, "params": v.params, "active": v.active, "note": v.note,
+            "created_by": v.created_by, "created_at": v.created_at}
+
+
+def _leader_date(db: Session, trade_date: date | None, period: int) -> date:
+    d = trade_date or leaders.latest_leader_date(db, period)
+    if d is None:
+        raise HTTPException(404, "주도주 계산 결과가 없습니다(analysis.leaders 실행 필요)")
+    return d
+
+
+# ── 주도주 ────────────────────────────────────────────────────
+@router.get("/leaders/overview")
+def leaders_overview(db: Session = Depends(get_db)) -> dict:
+    active = leaders.active_version(db)
+    runs = db.execute(select(LeaderRun.trade_date, func.count(), func.max(LeaderRun.computed_at))
+                      .group_by(LeaderRun.trade_date).order_by(LeaderRun.trade_date.desc()).limit(30)).all()
+    return {
+        "active_version": _version_dict(active),
+        "versions": [_version_dict(v) for v in db.scalars(
+            select(AnalysisAlgorithmVersion).where(AnalysisAlgorithmVersion.kind == leaders.KIND)
+            .order_by(AnalysisAlgorithmVersion.id.desc()))],
+        "runs": [{"trade_date": d, "periods": n, "computed_at": at} for d, n, at in runs],
+        "component_labels": leaders.COMPONENT_LABELS,
+        "labels": leaders.LABELS,
+        "defaults": leaders.DEFAULT_PARAMS,
+        "latest_price_date": market.latest_price_date(db),
+    }
+
+
+@router.get("/leaders")
+def leaders_list(trade_date: date | None = None, period: int = 20, market_: str | None = Query(None, alias="market"),
+                 size: str | None = None, limit: int = Query(50, le=500), db: Session = Depends(get_db)) -> dict:
+    d = _leader_date(db, trade_date, period)
+    out = leaders.leaders_view(db, d, period, market=market_, size=size, limit=limit)
+    out["rotation"] = leaders.rotation_view(db, d, period)
+    out["history"] = leaders.rank_history(db, d, period)
+    out["dates"] = [x for x in db.scalars(select(LeaderRun.trade_date).where(LeaderRun.period == period)
+                                          .order_by(LeaderRun.trade_date.desc()).limit(60))]
+    return out
+
+
+@router.get("/leaders/events")
+def leader_events(trade_date: date | None = None, days: int = Query(20, le=250), period: int | None = None,
+                  db: Session = Depends(get_db)) -> list[dict]:
+    d = trade_date or leaders.latest_leader_date(db)
+    return leaders.events_view(db, d, days=days, period=period) if d else []
+
+
+@router.get("/leaders/stocks/{code}")
+def leader_stock(code: str, trade_date: date | None = None, db: Session = Depends(get_db)) -> dict:
+    out = leaders.stock_detail(db, code, trade_date)
+    if out is None:
+        raise HTTPException(404, "종목 없음")
+    return out
+
+
+class LeaderComputeIn(BaseModel):
+    trade_date: date | None = None
+    periods: list[int] | None = None
+
+
+@router.post("/leaders/compute")
+def leaders_compute(body: LeaderComputeIn, db: Session = Depends(get_db)) -> dict:
+    d = body.trade_date or market.latest_price_date(db)
+    if d is None:
+        raise HTTPException(400, "저장된 공공데이터 시세가 없습니다")
+    try:
+        return leaders.compute_leaders(db, d, periods=body.periods)
+    except (LookupError, ValueError) as e:
+        raise HTTPException(400, str(e)) from e
+
+
+class VersionIn(BaseModel):
+    params: dict[str, Any]
+    note: str | None = Field(default=None, max_length=1000)
+    activate: bool = True
+
+
+@router.post("/leaders/versions")
+def leaders_new_version(body: VersionIn, db: Session = Depends(get_db),
+                        admin: str = Depends(require_admin)) -> dict:
+    try:
+        v = leaders.create_version(db, body.params, note=body.note, by=admin, activate=body.activate)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    return _version_dict(v)
+
+
+@router.post("/leaders/versions/{version_id}/activate")
+def leaders_activate(version_id: int, db: Session = Depends(get_db)) -> dict:
+    try:
+        return _version_dict(leaders.activate_version(db, version_id))
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
+
+
+# ── 투자자 수급 ────────────────────────────────────────────────
+@router.get("/flows")
+def flows_admin(trade_date: date | None = None, db: Session = Depends(get_db)) -> dict:
+    d = trade_date or flows.latest_flow_date(db)
+    status = {
+        "market_rows": db.scalar(select(func.count()).select_from(MarketInvestorFlow)),
+        "stock_rows": db.scalar(select(func.count()).select_from(InvestorFlowDaily)),
+        "stock_latest": db.scalar(select(func.max(InvestorFlowDaily.trade_date))),
+        "stock_count_latest": db.scalar(select(func.count(func.distinct(InvestorFlowDaily.stock_id)))
+                                        .where(InvestorFlowDaily.trade_date ==
+                                               select(func.max(InvestorFlowDaily.trade_date)).scalar_subquery())),
+        "market_latest": db.scalar(select(func.max(MarketInvestorFlow.trade_date))),
+    }
+    unit = flows.value_unit(db)
+    return {"trade_date": d, "status": status, "unit": unit, "inference": flows.infer_value_unit(db),
+            "unit_labels": flows.UNIT_LABELS, "overview": flows.flows_overview(db, d) if d else None}
+
+
+class UnitIn(BaseModel):
+    unit: str | None  # won | thousand_won | million_won | None(자동 판정으로 되돌림)
+
+
+@router.put("/flows/unit")
+def flows_unit(body: UnitIn, db: Session = Depends(get_db), admin: str = Depends(require_admin)) -> dict:
+    if body.unit is not None and body.unit not in flows.UNIT_FACTORS:
+        raise HTTPException(400, "unit 은 won, thousand_won, million_won 중 하나")
+    row = db.get(SystemSetting, flows.UNIT_SETTING)
+    if body.unit is None:
+        if row:
+            db.delete(row)
+    else:
+        value = {"unit": body.unit, "confirmed_by": admin}
+        if row is None:
+            db.add(SystemSetting(key=flows.UNIT_SETTING, value=value,
+                                 description="KIS 투자자 매매동향 순매수 대금 원값 단위(관리자 확인)"))
+        else:
+            row.value = value
+    db.commit()
+    return flows.value_unit(db)

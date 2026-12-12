@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings
 from app.core.timeutil import today_kst
-from app.services import daily_prices, economic, market, stock_master
+from app.services import daily_prices, economic, flows, leaders, market, stock_master
 from app.services.provider_runtime import build_provider
 from app.storage.archive import sync_pending_to_nas
 
@@ -138,6 +138,48 @@ def run_market_summary(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
     return market.compute_market_summary(ctx.session, d)
 
 
+def _base_date(ctx: JobContext, p: dict[str, Any], key: str = "trade_date") -> date:
+    if p.get(key):
+        return _date(p, key)
+    d = market.latest_price_date(ctx.session)
+    if d is None:
+        raise LookupError("저장된 공공데이터 시세가 없습니다")
+    return d
+
+
+def run_kis_market_flows(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
+    return flows.collect_market_flows(ctx.session, ctx.provider("kis"), _date(p, "base_date", today_kst()))
+
+
+def run_kis_stock_flows(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
+    end = _date(p, "end", today_kst())
+    start = _date(p, "start", end - timedelta(days=10))
+    codes = p.get("codes") or None
+    size = int(p.get("universe_size", flows.DEFAULT_UNIVERSE))
+    if not 1 <= size <= 3000:
+        raise ValueError("universe_size 는 1~3000")
+    if codes is None and market.latest_price_date(ctx.session) is None:
+        raise LookupError("저장된 공공데이터 시세가 없습니다(수집 대상 선정에 필요)")
+    ref = min(end, market.latest_price_date(ctx.session) or end)
+    if codes is None:
+        # 대상은 최신 시세일 기준 거래대금 상위로 고른다
+        stocks = flows.flow_universe(ctx.session, ref, size)
+        codes = [s.short_code for s in stocks]
+    return flows.collect_stock_flows(ctx.session, ctx.provider("kis"), start, end, codes=codes)
+
+
+def run_leaders(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
+    periods = [int(x) for x in p["periods"]] if p.get("periods") else None
+    if p.get("start"):
+        # 과거 기간 일괄 계산(순위 이력 구축) — 시세가 있는 거래일만
+        start, end = _date(p, "start"), _date(p, "end", today_kst())
+        days = daily_prices.stored_price_dates(ctx.session, start, end)
+        out = [leaders.compute_leaders(ctx.session, d, periods=periods, trigger_ai=False) for d in days]
+        return {"days": len(out), "first": days[0].isoformat() if days else None,
+                "last": days[-1].isoformat() if days else None}
+    return leaders.compute_leaders(ctx.session, _base_date(ctx, p), periods=periods)
+
+
 def run_ai_enqueue(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
     from app.ai import jobs as ai_jobs  # 순환 import 방지
 
@@ -172,6 +214,13 @@ REGISTRY: dict[str, JobSpec] = {s.job_type: s for s in [
     JobSpec("analysis.market_summary", None, "시장 종합 분석 계산", run_market_summary,
             '{"trade_date": "YYYY-MM-DD"} (생략 시 최신 시세일)'),
     JobSpec("ai.enqueue", None, "AI 해설 작업 생성(권한 확인 후)", run_ai_enqueue,
-            '{"job_type": "daily-story|market-summary|macro-analysis", "trade_date": "...", "force": false}'),
+            '{"job_type": "daily-story|market-summary|macro-analysis|market-leaders", "trade_date": "...", '
+            '"force": false}'),
+    JobSpec("kis.market_flows", "kis", "시장별 투자자 매매동향(KIS, 코스피·코스닥)", run_kis_market_flows,
+            '{"base_date": "YYYY-MM-DD"} (생략 시 오늘)'),
+    JobSpec("kis.investor_flows", "kis", "종목별 투자자 매매동향(KIS, 거래대금 상위 종목)", run_kis_stock_flows,
+            '{"start": "...", "end": "...", "universe_size": 300} 또는 {"codes": ["005930"]}'),
+    JobSpec("analysis.leaders", None, "주도주 점수·순위·사건 계산", run_leaders,
+            '{"trade_date": "YYYY-MM-DD", "periods": [5,20]} 또는 {"start": "...", "end": "..."}(이력 일괄 계산)'),
     JobSpec("nas.sync", None, "원본 파일 NAS 동기화", run_nas_sync, '{"limit": 500}'),
 ]}

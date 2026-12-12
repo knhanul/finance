@@ -78,6 +78,7 @@ ai_story_events(id, story_id, action, actor, detail, at)   # 수정 전 값·발
 | `market-summary` | 일별 시세, 지수 | 14:40 (`ai_market_summary`) |
 | `daily-story` | 일별 시세, 지수 (+거시 허용 시 포함) | 14:45 (`ai_daily_story`) |
 | `macro-analysis` | 거시 지표 | 관리자 수동 |
+| `market-leaders` | 주도주 계산에 쓴 모든 데이터셋(시세·지수·수급) | 14:50 + 신규 주도주·주도권 교체 사건 시(v0.3) |
 
 필수 데이터셋의 `ai_transfer` 가 허용되지 않으면 작업 생성이 거부된다(409). 선택 데이터셋은 요청에서 빠지고 `excluded_datasets` 에 기록된다.
 

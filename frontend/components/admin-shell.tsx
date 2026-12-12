@@ -11,6 +11,7 @@ const NAV = [
   { href: "/admin/jobs", label: "수집 작업" },
   { href: "/admin/stocks", label: "종목 마스터" },
   { href: "/admin/market", label: "시장 분석" },
+  { href: "/admin/leaders", label: "주도주·수급" },
   { href: "/admin/ai", label: "AI 작업" },
   { href: "/admin/stories", label: "콘텐츠 발행" },
   { href: "/admin/licenses", label: "데이터 이용 권한" },
@@ -36,7 +37,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           <Link href="/" className="font-serif text-lg font-semibold">
             이야기가 있는 금융
           </Link>
-          <p className="text-xs text-muted">관리자 · v0.2</p>
+          <p className="text-xs text-muted">관리자 · v0.3</p>
         </div>
         <nav className="flex gap-1 overflow-x-auto px-3 pb-3 md:flex-col md:overflow-visible">
           {NAV.map((n) => {

@@ -310,8 +310,21 @@ def compute_market(session: Session, d: date, market: str, rows: list[dict[str, 
         },
         "highs_lows": _highs_lows(session, d, market, {x["stock_id"]: x["close"] for x in rs}),
         "sectors": _sector_metrics(session, rs),
-        "investor_flows": {"available": False, "note": "투자자별 매매동향 수집은 v0.3 예정"},
+        "investor_flows": _investor_flows(session, d, market),
     }
+    return m
+
+
+def _investor_flows(session: Session, d: date, market: str) -> dict[str, Any]:
+    from app.services import flows  # 순환 import 방지
+
+    vu = flows.value_unit(session)
+    m = flows.market_flow_metrics(session, d, market, vu["unit"])
+    if m is None:
+        return {"available": False, "note": "해당일 시장별 투자자 매매동향 미수집(kis.investor_flows)"}
+    m.pop("series", None)
+    m["unit_source"] = vu["source"]  # admin(관리자 확인) | inferred(자동 판정) | None
+    m["caution"] = flows.tv_vs_flow_note()
     return m
 
 
@@ -395,7 +408,8 @@ def compute_market_summary(session: Session, d: date) -> dict[str, Any]:
         m = compute_market(session, d, market, rows)
         if not m:
             continue
-        datasets = [DS_PRICES] + ([DS_INDEX] if m["index"] else [])
+        datasets = [DS_PRICES] + ([DS_INDEX] if m["index"] else []) + \
+            (["kis/investor_flows"] if m["investor_flows"].get("available") else [])
         priced = sum(1 for x in rows if x["market"] == market)
         _save(session, d, market, m, detect_states(m), datasets,
               {"priced": priced, "listed": listed.get(market, 0)})

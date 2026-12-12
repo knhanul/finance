@@ -10,6 +10,7 @@ from app.services.provider_runtime import DEFAULT_PRIORITY, PROVIDER_CLASSES
 
 LICENSE_DATASETS: list[tuple[str, str, str, str]] = [
     ("kis", "domestic_quotes", "국내주식 시세·지수·순위", "https://apiportal.koreainvestment.com/"),
+    ("kis", "investor_flows", "국내주식 투자자별 매매동향(외국인·기관·개인)", "https://apiportal.koreainvestment.com/"),
     ("kis", "master_file", "종목 마스터 파일", "https://apiportal.koreainvestment.com/"),
     ("public_data", "stock_price_info", "금융위원회 주식시세정보", "https://www.data.go.kr/"),
     ("public_data", "krx_listed_info", "금융위원회 KRX상장종목정보", "https://www.data.go.kr/"),
@@ -50,7 +51,7 @@ ECOS_CANDIDATES: list[dict] = [
 
 
 def seed_reference_data(session: Session) -> dict[str, int]:
-    added = {"providers": 0, "licenses": 0, "ecos_catalog": 0, "prompts": 0}
+    added = {"providers": 0, "licenses": 0, "ecos_catalog": 0, "prompts": 0, "algorithms": 0}
     for code, cls in PROVIDER_CLASSES.items():
         if session.get(DataProvider, code) is None:
             session.add(DataProvider(code=code, name=cls.name, priority=DEFAULT_PRIORITY.get(code, 100),
@@ -78,4 +79,7 @@ def seed_reference_data(session: Session) -> dict[str, int]:
     from app.ai.requests import BUILDERS
 
     added["prompts"] = seed_prompts(session, list(BUILDERS))
+    from app.services.leaders import seed_algorithm
+
+    added["algorithms"] = seed_algorithm(session)
     return added

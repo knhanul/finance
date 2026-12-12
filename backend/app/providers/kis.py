@@ -17,6 +17,7 @@ import logging
 import zipfile
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol
 
 import httpx
@@ -62,6 +63,12 @@ EP_INVESTOR_DAILY_BY_MARKET = (
     "/uapi/domestic-stock/v1/quotations/inquire-investor-daily-by-market",
     "FHPTJ04040000",
 )
+EP_INVESTOR_BY_STOCK_DAILY = (
+    "/uapi/domestic-stock/v1/quotations/investor-trade-by-stock-daily",
+    "FHPTJ04160001",
+)
+# 시장별 투자자매매동향 파라미터(공식 예제: U/0001/KSP, 코스닥은 1001/KSQ)
+INVESTOR_MARKET_PARAMS = {"KOSPI": ("0001", "KSP"), "KOSDAQ": ("1001", "KSQ")}
 EP_MULTI_PRICE = ("/uapi/domestic-stock/v1/quotations/intstock-multprice", "FHKST11300006")
 
 # KIS 메시지 코드
@@ -301,6 +308,60 @@ class KisProvider(BaseProvider):
         out = [normalize_index_row(rows[k]) for k in sorted(rows)]
         return [r for r in out if start <= r["trade_date"] <= end]
 
+    # ── 투자자 매매동향 ─────────────────────────────────────────
+    def get_investor_daily_by_market(self, market: str, day: date) -> list[dict[str, Any]]:
+        """시장별 투자자매매동향(일별). 응답 output 의 각 일자 행을 정규화해 반환한다."""
+        path, tr = EP_INVESTOR_DAILY_BY_MARKET
+        iscd, mkt = INVESTOR_MARKET_PARAMS[market]
+        params = {
+            "FID_COND_MRKT_DIV_CODE": "U",
+            "FID_INPUT_ISCD": iscd,
+            "FID_INPUT_DATE_1": yyyymmdd(day),
+            "FID_INPUT_ISCD_1": mkt,
+            "FID_INPUT_DATE_2": yyyymmdd(day),
+            "FID_INPUT_ISCD_2": iscd,
+        }
+        res = self.get(path, tr, params)
+        self.save_raw(RawPayload("domestic_investor_by_market", res.raw, "application/json", as_of=day,
+                                 request_meta={"tr_id": tr, **params}))
+        out = res.body.get("output") or []
+        if isinstance(out, dict):
+            out = [out]
+        return [normalize_investor_row(r) for r in out if r and r.get("stck_bsop_date")]
+
+    def get_investor_by_stock_daily(self, short_code: str, start: date, end: date,
+                                    market_div: str = "J") -> list[dict[str, Any]]:
+        """종목별 투자자매매동향(일별). 기준일 이전 일자들이 내려오므로 기준일을 앞당기며 start 까지 반복한다."""
+        path, tr = EP_INVESTOR_BY_STOCK_DAILY
+        rows: dict[str, dict[str, Any]] = {}
+        cursor = end
+        for _ in range(40):
+            params = {
+                "FID_COND_MRKT_DIV_CODE": market_div,
+                "FID_INPUT_ISCD": short_code,
+                "FID_INPUT_DATE_1": yyyymmdd(cursor),
+                "FID_ORG_ADJ_PRC": "",
+                "FID_ETC_CLS_CODE": "",
+            }
+            res = self.get(path, tr, params)
+            self.save_raw(RawPayload("domestic_investor_by_stock", res.raw, "application/json", as_of=cursor,
+                                     request_meta={"tr_id": tr, **params}))
+            out = res.body.get("output2") or []
+            if isinstance(out, dict):
+                out = [out]
+            page = [r for r in out if r and r.get("stck_bsop_date")]
+            new = [r for r in page if r["stck_bsop_date"] not in rows]
+            for r in new:
+                rows[r["stck_bsop_date"]] = r
+            if not new:
+                break
+            oldest = min(parse_yyyymmdd(r["stck_bsop_date"]) for r in page)
+            if oldest <= start:
+                break
+            cursor = oldest - timedelta(days=1)
+        out_rows = [normalize_investor_row(rows[k]) for k in sorted(rows)]
+        return [r for r in out_rows if start <= r["trade_date"] <= end]
+
     def download_sector_master(self) -> dict[str, str]:
         """업종코드 마스터(idxcode.mst). 공식 stocks_info/sector_code.py 의 파싱 규칙을 따른다."""
 
@@ -356,7 +417,10 @@ class KisProvider(BaseProvider):
             Capability("holidays", "국내휴장일조회", EP_HOLIDAY[0], True, f"{EP_HOLIDAY[1]}, 실전 전용"),
             Capability("master_file", "종목 마스터 파일", "new.real.download.dws.co.kr", True, "인증 불필요"),
             Capability("investor_daily_by_market", "시장별 투자자매매동향(일별)",
-                       EP_INVESTOR_DAILY_BY_MARKET[0], False, "v0.3 예정"),
+                       EP_INVESTOR_DAILY_BY_MARKET[0], True, f"{EP_INVESTOR_DAILY_BY_MARKET[1]}, 코스피·코스닥"),
+            Capability("investor_by_stock_daily", "종목별 투자자매매동향(일별)",
+                       EP_INVESTOR_BY_STOCK_DAILY[0], True,
+                       f"{EP_INVESTOR_BY_STOCK_DAILY[1]}, 순매수 대금 단위 실측 전(수량×종가로 추정 사용)"),
             Capability("multi_price", "관심종목(멀티종목) 시세", EP_MULTI_PRICE[0], False, "v0.3 예정(장중 수집)"),
             Capability("sector_master", "업종코드 마스터(idxcode.mst)", SECTOR_MASTER_URL, True, "인증 불필요"),
             Capability("trading", "주문·잔고", "/uapi/domestic-stock/v1/trading/*", False, "개발 범위 제외(차단)"),
@@ -409,6 +473,36 @@ def normalize_index_row(r: dict[str, Any]) -> dict[str, Any]:
         "volume": _num(r.get("acml_vol")),
         "trading_value": _num(r.get("acml_tr_pbmn")),
         "extra": {"mod_yn": r["mod_yn"]} if r.get("mod_yn") else {},
+    }
+
+
+def _int(v: Any) -> int | None:
+    s = _num(v)
+    if s is None:
+        return None
+    try:
+        return int(Decimal(s))
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def normalize_investor_row(r: dict[str, Any]) -> dict[str, Any]:
+    """투자자 매매동향 행 → 공통 형식(공식 예제 COLUMN_MAPPING 필드).
+
+    수량은 주 단위. *_value_raw 는 제공처 순매수 거래대금 원값(단위 실측 전).
+    """
+    detail_keys = ("scrt_ntby_qty", "ivtr_ntby_qty", "pe_fund_ntby_vol", "bank_ntby_qty", "insu_ntby_qty",
+                   "mrbn_ntby_qty", "fund_ntby_qty", "etc_ntby_qty", "etc_corp_ntby_vol", "etc_orgt_ntby_vol")
+    return {
+        "trade_date": parse_yyyymmdd(r["stck_bsop_date"]),
+        "close": _num(r.get("stck_clpr")) or _num(r.get("bstp_nmix_prpr")),
+        "foreign_net_qty": _int(r.get("frgn_ntby_qty")),
+        "institution_net_qty": _int(r.get("orgn_ntby_qty")),
+        "individual_net_qty": _int(r.get("prsn_ntby_qty")),
+        "foreign_net_value_raw": _int(r.get("frgn_ntby_tr_pbmn")),
+        "institution_net_value_raw": _int(r.get("orgn_ntby_tr_pbmn")),
+        "individual_net_value_raw": _int(r.get("prsn_ntby_tr_pbmn")),
+        "extra": {k: _int(r.get(k)) for k in detail_keys if r.get(k) not in (None, "")},
     }
 
 

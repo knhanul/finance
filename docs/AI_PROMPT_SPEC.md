@@ -1,8 +1,8 @@
-# AI 프롬프트·스키마 명세 (v0.2: market-summary · daily-story · macro-analysis 구현)
+# AI 프롬프트·스키마 명세 (구현: market-summary · daily-story · macro-analysis · market-leaders)
 
 ## 구성
 
-v0.2 에 구현된 파일: `backend/prompts/common/finance_skill.md`, `backend/prompts/tasks/{market-summary,daily-story,macro-analysis}.md`. 최초 실행(`seed`) 시 DB `ai_prompt_versions` 에 v1 로 저장되며, 이후 관리자 화면에서 새 버전 작성·활성화한다. 아래 목록의 나머지는 이후 단계 계획이다.
+v0.2 에 구현된 파일: `backend/prompts/common/finance_skill.md`, `backend/prompts/tasks/{market-summary,daily-story,macro-analysis,market-leaders}.md`(market-leaders 는 v0.3). 최초 실행(`seed`) 시 DB `ai_prompt_versions` 에 v1 로 저장되며, 이후 관리자 화면에서 새 버전 작성·활성화한다. 아래 목록의 나머지는 이후 단계 계획이다.
 
 ```text
 prompts/

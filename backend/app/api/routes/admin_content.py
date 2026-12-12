@@ -27,10 +27,11 @@ from app.db.models import (
     MarketSummary,
 )
 from app.services import market
+from app.services.flows import DS_FLOWS
 from app.services.market import DS_INDEX, DS_MACRO, DS_PRICES, STATE_LABELS
 
 router = APIRouter(prefix="/api/admin", tags=["admin-content"], dependencies=[Depends(require_admin)])
-DATASETS = [DS_PRICES, DS_INDEX, DS_MACRO]
+DATASETS = [DS_PRICES, DS_INDEX, DS_FLOWS, DS_MACRO]
 
 
 def _bad(e: Exception, code: int = 400) -> HTTPException:

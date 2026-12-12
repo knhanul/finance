@@ -129,15 +129,26 @@ erDiagram
 | `ai_story_sources` | 이야기 근거 |
 | `ai_story_events` | 수정(이전 값)·발행·상태 변경 이력 |
 
+### 수급·주도주 (v0.3 구현, 마이그레이션 0004)
+
+| 테이블 | 설명 |
+|---|---|
+| `investor_flows_daily` | 종목별 투자자 순매수 수량(외국인·기관·개인), 종가, 순매수 대금 원값(`*_value_raw`, 단위 미확인). PK (stock_id, trade_date, provider_code) |
+| `market_investor_flows` | 시장별(KOSPI/KOSDAQ) 투자자 순매수. PK (market, trade_date, provider_code) |
+| `analysis_algorithm_versions` | 분석 알고리즘 파라미터 버전(kind, version `ls-N`, params, active) |
+| `leader_runs` | 기준일·기간별 계산 정보(버전, 대상·순위 수, 사용 데이터셋, 벤치마크) |
+| `leader_scores` | 종목별 점수·지표 구성·적용 가중치·확보율·전체/시장/규모별 순위·라벨. PK (trade_date, period, stock_id) |
+| `leader_events` | 신규·강화·약화·후보·이탈·교체 사건. 유니크(trade_date, period, event_type, stock_id, NULLS NOT DISTINCT) |
+
 ### 계획 (요구사항 8.3 기준, 구현 단계)
 
 | 그룹 | 테이블 | 단계 |
 |---|---|---|
-| 시세·수급 | `stock_prices_minute`, `stock_price_snapshots`, `sector_indices`, `investor_flows`, `program_trading`, `short_selling`, `market_breadth` | v0.2–v0.3 |
+| 시세·수급 | `stock_prices_minute`, `stock_price_snapshots`, `sector_indices`, `program_trading`, `short_selling` | 이후(장중 수집과 함께) |
 | 기업 | `industry_classifications`, `listing_history`, `corporate_actions` | v0.2–v0.5 |
 | 공시·재무 | `disclosures`, `disclosure_documents`, `disclosure_revisions`, `financial_statements`, `financial_metrics`, `dividends`, `shareholder_history`, `company_business_profiles`, `company_relationships` | v0.4–v0.5 |
 | 거시 | `economic_calendar`, `exchange_rates`, `interest_rates`(카탈로그 뷰로 대체 검토) | v0.2 |
-| 테마·분석 | `themes`, `theme_relationships`, `theme_stocks`, `theme_membership_history`, `theme_evidence`, `theme_candidates`, `theme_scores`, `theme_lifecycle_history`, `leader_scores`, `leader_rank_history`, `hidden_stock_scores`, `market_snapshots`, `analysis_algorithm_versions`, `backtest_results` | v0.3–v0.5 |
+| 테마·분석 | `themes`, `theme_relationships`, `theme_stocks`, `theme_membership_history`, `theme_evidence`, `theme_candidates`, `theme_scores`, `theme_lifecycle_history`, `hidden_stock_scores`, `market_snapshots`, `backtest_results` | v0.3–v0.5 |
 | 사용자 | `users`, `watchlists` | v0.7 (v0.1은 단일 관리자 계정을 .env 로 관리) |
 
 ## 3. 설계 결정

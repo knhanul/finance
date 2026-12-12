@@ -8,7 +8,7 @@ const GRID = "#e4e1d8";
 const AXIS_TEXT = "#6b6a65";
 const SURFACE = "#fbfaf7";
 
-function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
+export function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
   const ref = useRef<T>(null);
   const [w, setW] = useState(0);
   useEffect(() => {
@@ -52,12 +52,15 @@ export function LineChart({
   height = 180,
   format = (v) => v.toLocaleString("ko-KR", { maximumFractionDigits: 2 }),
   xLabel = (x) => x,
+  invert = false,
 }: {
   title: string;
   points: Point[];
   height?: number;
   format?: (v: number) => string;
   xLabel?: (x: string) => string;
+  /** 값이 작을수록 위(순위 등). 면 채우기는 생략한다. */
+  invert?: boolean;
 }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
@@ -73,7 +76,8 @@ export function LineChart({
   const y0 = ticks[0];
   const y1 = ticks[ticks.length - 1];
   const sx = (i: number) => m.left + (i / (points.length - 1)) * iw;
-  const sy = (v: number) => m.top + ih - ((v - y0) / (y1 - y0 || 1)) * ih;
+  const sy = (v: number) =>
+    invert ? m.top + ((v - y0) / (y1 - y0 || 1)) * ih : m.top + ih - ((v - y0) / (y1 - y0 || 1)) * ih;
   const path = points.map((p, i) => `${i ? "L" : "M"}${sx(i).toFixed(1)},${sy(p.y).toFixed(1)}`).join("");
   const area = `${path}L${sx(points.length - 1).toFixed(1)},${m.top + ih}L${m.left},${m.top + ih}Z`;
   const last = points[points.length - 1];
@@ -118,7 +122,7 @@ export function LineChart({
                 {xLabel(points[i].x)}
               </text>
             ))}
-            <path d={area} fill={SERIES} opacity={0.1} />
+            {!invert && <path d={area} fill={SERIES} opacity={0.1} />}
             <path d={path} fill="none" stroke={SERIES} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
             {h && hover != null && (
               <line x1={sx(hover)} x2={sx(hover)} y1={m.top} y2={m.top + ih} stroke={AXIS_TEXT} strokeWidth={1} />

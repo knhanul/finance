@@ -194,3 +194,12 @@ def business_days(start: date, end: date) -> list[date]:
             out.append(d)
         d += timedelta(days=1)
     return out
+
+
+def stored_price_dates(session: Session, start: date, end: date) -> list[date]:
+    """공공데이터 시세가 저장된 거래일(오름차순)."""
+    return list(session.scalars(
+        select(StockPriceDaily.trade_date).where(StockPriceDaily.provider_code == "public_data",
+                                                 StockPriceDaily.adjusted.is_(False),
+                                                 StockPriceDaily.trade_date.between(start, end))
+        .group_by(StockPriceDaily.trade_date).order_by(StockPriceDaily.trade_date)))

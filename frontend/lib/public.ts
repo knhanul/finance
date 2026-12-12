@@ -74,8 +74,87 @@ export type MarketMetrics = {
   movers: { top_gainers: StockBrief[]; top_losers: StockBrief[]; top_trading_value: StockBrief[]; filter: string };
   highs_lows: { new_high_52w: number | null; new_low_52w: number | null; eligible: number; note: string };
   sectors: { items: { sector_code: string; name: string | null; stocks: number; cap_weighted_change: number; trading_value_share_pct: number }[] | null; note: string };
-  investor_flows: { available: boolean; note: string };
+  investor_flows: MarketFlows | { available: false; note?: string; hidden?: boolean };
 };
+
+export type FlowAmount = { net_value: number | null; net_value_display: string | null; net_value_raw: number | null; net_qty?: number | null };
+export type MarketFlows = {
+  available: true;
+  trade_date: string;
+  today: Record<"foreign" | "institution" | "individual", FlowAmount>;
+  cumulative_5d: Record<"foreign" | "institution" | "individual", FlowAmount> | null;
+  cumulative_20d: Record<"foreign" | "institution" | "individual", FlowAmount> | null;
+  series?: ({ trade_date: string } & Record<string, number | null | string>)[];
+  unit: string | null;
+  unit_label: string | null;
+  unit_source?: string | null;
+  note: string | null;
+  caution?: string;
+};
+
+export const INVESTOR_LABELS: Record<string, string> = { foreign: "외국인", institution: "기관", individual: "개인" };
+
+export type LeaderItem = {
+  code: string; name: string; market: string; size_bucket: string; score: number | null; coverage_pct: number;
+  rank_all: number | null; rank_market: number | null; rank_size: number | null; labels: string[];
+  relative_pp: number | null; stock_return_pct: number | null; trading_value_avg_display: string | null;
+  sector_name: string | null; ref_rank?: number | null; rank_change?: number | null;
+};
+export type LeaderEvent = {
+  trade_date: string; period: number; event_type: string; label: string; code?: string; name?: string;
+  rank?: number | null; ref_rank?: number | null; new_codes?: string[]; exited_codes?: string[];
+};
+export type Rotation = {
+  available: boolean; from?: string; to?: string; top_n?: number; turnover_pct?: number | null; note?: string;
+  entered?: { code: string; name: string; rank: number | null }[];
+  exited?: { code: string; name: string; rank: number | null }[];
+  stayed?: { code: string; name: string; rank: number | null }[];
+};
+export type LeadersResp =
+  | Blocked
+  | { blocked: false; available: false; period: number }
+  | {
+      blocked: false; available: true; trade_date: string; period: number; periods: number[]; items: LeaderItem[];
+      ref_date: string | null; universe: number; ranked: number; datasets: string[];
+      weights: Record<string, number>; top_n: number; version: string;
+      benchmarks: Record<string, { return_pct: number | null; source: string; note?: string }> | null;
+      rotation: Rotation; history: { period: number; dates: string[]; series: { code: string; name: string; points: { date: string; rank: number | null; score: number | null }[] }[] };
+      sectors: { sector: string; leaders: LeaderItem[]; best_rank: number }[];
+      events: LeaderEvent[]; labels: Record<string, string>; component_labels: Record<string, string>;
+      stories: StoryCard[];
+    };
+
+export type FlowStock = {
+  code: string; name: string; market: string; foreign_est: number; institution_est: number; individual_est: number;
+  foreign_institution_est: number; foreign_institution_display: string | null; to_market_cap_pct: number | null; to_trading_value_pct: number | null;
+};
+export type FlowTable =
+  | { available: false; note: string }
+  | {
+      available: true; period_days: number; window: string[]; stocks: number; top_buy: FlowStock[]; top_sell: FlowStock[];
+      sectors: { top_buy: { sector_code: string; name: string | null; stocks: number; foreign_institution_est: number; foreign_institution_display: string | null }[]; top_sell: { sector_code: string; name: string | null; stocks: number; foreign_institution_est: number; foreign_institution_display: string | null }[] };
+      method: string; coverage_note: string;
+    };
+export type FlowsResp =
+  | Blocked
+  | { blocked: false; available: false }
+  | {
+      blocked: false; available: true; trade_date: string; stock_base_date: string;
+      unit: { unit: string | null; source: string | null; label: string | null };
+      markets: Record<string, MarketFlows>; stocks_5d: FlowTable; stocks_20d: FlowTable; note: string;
+    };
+
+/** 원 → '1조 2,345억원' (백엔드 fmt_krw 와 같은 규칙) */
+export function fmtKrw(won: number | null | undefined): string {
+  if (won == null) return "—";
+  const eok = Math.round(won / 100_000_000);
+  const jo = Math.floor(Math.abs(eok) / 10_000);
+  const rest = Math.abs(eok) % 10_000;
+  const sign = eok < 0 ? "-" : "";
+  if (jo && rest) return `${sign}${jo}조 ${rest.toLocaleString("ko-KR")}억원`;
+  if (jo) return `${sign}${jo}조원`;
+  return `${sign}${rest.toLocaleString("ko-KR")}억원`;
+}
 
 export type MarketPublic =
   | Blocked

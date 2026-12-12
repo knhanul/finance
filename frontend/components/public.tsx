@@ -5,6 +5,8 @@ import { num } from "@/lib/public";
 const NAV = [
   { href: "/", label: "오늘의 금융" },
   { href: "/market", label: "시장의 흐름" },
+  { href: "/leaders", label: "시장 주도주" },
+  { href: "/flows", label: "돈의 흐름" },
   { href: "/macro", label: "경제 이야기" },
   { href: "/stories", label: "지난 이야기" },
 ];
@@ -18,7 +20,7 @@ export function PublicShell({ active, children }: { active: string; children: Re
             <span className="block text-[11px] tracking-[0.2em] text-muted">NUNI FINANCE</span>
             <span className="font-serif text-2xl font-semibold">이야기가 있는 금융</span>
           </Link>
-          <nav className="flex gap-4 text-sm">
+          <nav className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
             {NAV.map((n) => (
               <Link
                 key={n.href}

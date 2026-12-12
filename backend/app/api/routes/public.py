@@ -20,9 +20,13 @@ from app.db.models import (
     AiStory,
     EconomicIndicatorCatalog,
     EconomicIndicatorValue,
+    LeaderRun,
     MarketIndexDaily,
     MarketSummary,
 )
+from app.services import flows as flow_svc
+from app.services import leaders as leader_svc
+from app.services.flows import DS_FLOWS
 from app.services.market import DS_INDEX, DS_MACRO, DS_PRICES, STATE_LABELS
 
 router = APIRouter(prefix="/api/public", tags=["public"])
@@ -64,6 +68,9 @@ def _market_public(db: Session, row: MarketSummary) -> dict[str, Any]:
     index_hidden = bool(m.get("index")) and bool(blocked(db, [DS_INDEX], "public_web"))
     if index_hidden:
         m["index"] = None
+    if (m.get("investor_flows") or {}).get("available") and blocked(db, [DS_FLOWS], "public_web"):
+        m["investor_flows"] = {"available": False, "hidden": True,
+                               "note": "투자자 매매동향 공개 권한 확인 전"}
     return {"blocked": False, "metrics": m, "states": [{"code": s, "label": STATE_LABELS.get(s, s)}
                                                        for s in row.states],
             "index_hidden": index_hidden, "computed_at": row.computed_at}
@@ -164,3 +171,66 @@ def macro(points: int = Query(60, ge=2, le=500), db: Session = Depends(get_db)) 
                       "unit": vals[0].unit or cat.unit,
                       "points": [{"period": v.period, "value": v.value} for v in reversed(vals)]})
     return {"blocked": False, "items": items, "source": "한국은행 ECOS"}
+
+
+# ── v0.3 주도주·수급 ───────────────────────────────────────────
+def _leader_gate(db: Session, d: date, period: int) -> tuple[LeaderRun | None, dict[str, Any] | None]:
+    run = db.get(LeaderRun, (d, period))
+    if run is None:
+        return None, None
+    hidden = blocked(db, list(run.datasets), "public_web")
+    return run, (_blocked(hidden) if hidden else None)
+
+
+@router.get("/leaders")
+def leaders_public(period: int = 20, market: str | None = Query(None, pattern="^(KOSPI|KOSDAQ)$"),
+                   size: str | None = Query(None, pattern="^(large|mid|small)$"),
+                   db: Session = Depends(get_db)) -> dict:
+    d = leader_svc.latest_leader_date(db, period)
+    if d is None:
+        return {"blocked": False, "available": False, "period": period}
+    run, b = _leader_gate(db, d, period)
+    if b:
+        return b
+    view = leader_svc.leaders_view(db, d, period, market=market, size=size, limit=50)
+    view.pop("meta", None)
+    view["benchmarks"] = (run.meta or {}).get("benchmarks") if run and not blocked(db, [DS_INDEX], "public_web") \
+        else None
+    view["blocked"] = False
+    view["rotation"] = leader_svc.rotation_view(db, d, period)
+    view["history"] = leader_svc.rank_history(db, d, period)
+    view["sectors"] = leader_svc.sector_leaders(db, d, period)
+    view["events"] = [e for e in leader_svc.events_view(db, d, days=20, period=period)
+                      if e["event_type"] != "candidate"][:60]
+    view["periods"] = sorted(db.scalars(select(LeaderRun.period).where(LeaderRun.trade_date == d)))
+    view["labels"] = leader_svc.LABELS
+    view["component_labels"] = leader_svc.COMPONENT_LABELS
+    view["stories"] = [_story_public(s) for s in _visible_stories(db, "market-leaders", 3)]
+    return view
+
+
+@router.get("/leaders/{code}")
+def leader_stock_public(code: str, db: Session = Depends(get_db)) -> dict:
+    out = leader_svc.stock_detail(db, code)
+    if out is None or not out.get("available"):
+        raise HTTPException(404, "주도주 계산 결과가 없는 종목입니다")
+    hidden = sorted({ds for p in out["periods"].values() for ds in blocked(db, p["datasets"], "public_web")})
+    if hidden:
+        return _blocked(hidden)
+    out["blocked"] = False
+    out["labels"] = leader_svc.LABELS
+    return out
+
+
+@router.get("/flows")
+def flows_public(db: Session = Depends(get_db)) -> dict:
+    hidden = blocked(db, [DS_FLOWS, DS_PRICES], "public_web")
+    if hidden:
+        return _blocked(hidden)
+    d = flow_svc.latest_flow_date(db)
+    if d is None:
+        return {"blocked": False, "available": False}
+    out = flow_svc.flows_overview(db, d)
+    out["blocked"] = False
+    out["available"] = True
+    return out
