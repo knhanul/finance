@@ -104,18 +104,23 @@ def _log(session: Session, job: AiJob, event: str, **detail: Any) -> None:
 
 # ── 생성 ───────────────────────────────────────────────────────
 def create_ai_job(session: Session, job_type: str, trade_date: date, *, created_by: str, force: bool = False,
-                  priority: int = 50) -> AiJob:
+                  priority: int = 50, subject: str | None = None) -> AiJob:
     """같은 사건(dedupe_key)의 작업이 대기·진행·완료 상태면 새로 만들지 않고 기존 작업을 돌려준다.
     force=True(관리자 수동 재생성)는 완료된 작업이 있어도 새로 만든다(진행 중이면 기존 작업 반환)."""
     if job_type not in BUILDERS:
         raise ValueError(f"지원하지 않는 AI 작업 유형: {job_type}")
-    key = f"{job_type}:{trade_date.isoformat()}"
+    from app.ai.requests import SUBJECT_TYPES
+
+    if (job_type in SUBJECT_TYPES) != bool(subject):
+        raise ValueError(f"{job_type}: subject {'필요' if job_type in SUBJECT_TYPES else '불필요'}")
+    key = f"{job_type}:{subject}" if subject else f"{job_type}:{trade_date.isoformat()}"
     statuses = ACTIVE if force else (*ACTIVE, "completed")
     existing = session.scalar(select(AiJob).where(AiJob.dedupe_key == key, AiJob.status.in_(statuses))
                               .order_by(AiJob.id.desc()).limit(1))
     if existing:
         return existing
-    built = BUILDERS[job_type](session, trade_date)  # LicenseBlockedError / LookupError
+    builder = BUILDERS[job_type]
+    built = builder(session, trade_date, subject) if subject else builder(session, trade_date)  # LicenseBlocked/Lookup
     common, task = active_prompt(session, COMMON), active_prompt(session, job_type)
     if common is None or task is None:
         raise LookupError(f"활성 프롬프트 없음({COMMON}/{job_type}) — seed 실행 필요")
@@ -215,8 +220,15 @@ def submit_result(session: Session, job_id: int, worker: str, raw_text: str, *, 
         _log(session, job, "rejected_provider", ai_provider=ai_provider, model=model)
         session.commit()
         raise AiQueueError(job.error, 422)
-    codes = set(session.scalars(select(Stock.short_code)))
-    parsed, validation = validate_response(raw_text, job.request_json, known_stock_codes=codes)
+    from app.ai.structured import HANDLERS
+
+    handler = HANDLERS.get(job.job_type)
+    cleaned: dict[str, Any] = {}
+    if handler:
+        parsed, validation, cleaned = handler.validate(raw_text, job.request_json)
+    else:
+        codes = set(session.scalars(select(Stock.short_code)))
+        parsed, validation = validate_response(raw_text, job.request_json, known_stock_codes=codes)
     resp = AiResponse(job_id=job.id, raw_text=raw_text, parsed_json=parsed, validation=validation, model=model,
                       ai_provider=ai_provider, worker=worker, latency_ms=latency_ms)
     session.add(resp)
@@ -225,6 +237,7 @@ def submit_result(session: Session, job_id: int, worker: str, raw_text: str, *, 
          latency_ms=latency_ms)
     job.lease_owner = job.lease_expires_at = None
     story = None
+    applied: dict[str, int] | None = None
     if validation["stage"] in ("parse", "schema"):
         # 형식 오류는 재시도(한도 내)
         if job.attempts < job.max_attempts:
@@ -233,12 +246,18 @@ def submit_result(session: Session, job_id: int, worker: str, raw_text: str, *, 
             job.status, job.error, job.finished_at = "failed", f"응답 형식 오류({validation['stage']})", now_utc()
     else:
         job.status, job.error, job.finished_at = "completed", None, now_utc()
-        story = _create_story(session, job, resp, validation)
-        if validation["passed"] and cfg["auto_publish"] and not blocked(session, story.license_scope, "public_web"):
-            _set_status(session, story, "published", "system:auto_publish")
+        if handler:
+            # 구조화 응답: 원문 대조를 통과한 항목만 '검토 대기' 제안으로 저장한다(기사·자동 반영 없음)
+            applied = handler.apply(session, job, cleaned)
+            _log(session, job, "applied", **applied)
+        else:
+            story = _create_story(session, job, resp, validation)
+            if validation["passed"] and cfg["auto_publish"] and not blocked(session, story.license_scope,
+                                                                             "public_web"):
+                _set_status(session, story, "published", "system:auto_publish")
     session.commit()
     return {"job_status": job.status, "response_id": resp.id, "story_id": story.id if story else None,
-            "validation": validation}
+            "validation": validation, "applied": applied}
 
 
 def report_failure(session: Session, job_id: int, worker: str, error: str, *, error_type: str = "error"

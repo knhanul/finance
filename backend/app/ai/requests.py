@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from app.ai.licenses import LicenseBlockedError, blocked
 from app.db.models import EconomicIndicatorCatalog, EconomicIndicatorValue, LeaderRun, MarketSummary
 from app.services import leaders as leader_svc
+from app.services.business_reports import DS_DOCUMENT
 from app.services.flows import DS_FLOWS
 from app.services.market import DS_INDEX, DS_MACRO, DS_PRICES, STATE_LABELS
 
@@ -27,6 +28,7 @@ DATASET_TITLES = {
     DS_INDEX: "한국투자증권 Open API 업종기간별시세",
     DS_MACRO: "한국은행 ECOS 통계",
     DS_FLOWS: "한국투자증권 Open API 투자자별 매매동향",
+    DS_DOCUMENT: "금융감독원 OpenDART 사업보고서",
 }
 
 
@@ -219,15 +221,97 @@ def build_market_leaders(session: Session, d: date) -> Built:
     return Built(req, datasets, excluded)
 
 
-BUILDERS: dict[str, Callable[[Session, date], Built]] = {
+def build_theme_classification(session: Session, d: date, subject: str) -> Built:
+    """기업 1곳의 사업보고서 추출 항목 + 테마 목록 → 테마 분류 제안(구조화 응답, 기사 아님)."""
+    from app.db.models import BusinessReport, Company, Stock, ThemeLinkSuggestion, ThemeStock
+    from app.services import theme_classify as tc
+
+    rep = session.scalar(select(BusinessReport).where(BusinessReport.rcept_no == subject))
+    if rep is None:
+        raise LookupError(f"사업보고서가 없습니다: {subject}")
+    st = session.scalar(select(Stock).where(Stock.company_id == rep.company_id, Stock.status == "listed")
+                        .order_by(Stock.security_type != "stock").limit(1))
+    if st is None:
+        raise LookupError("상장 종목이 연결되지 않은 기업입니다")
+    datasets, excluded = _gate(session, [DS_DOCUMENT], [])
+    comp = session.get(Company, rep.company_id)
+    req = _base("theme-classification", rep.rcept_date, datasets, excluded)
+    req["sources"] = [{"id": "s1", "type": "provider", "ref": f"{DS_DOCUMENT}/{rep.rcept_no}",
+                       "title": f"{DATASET_TITLES[DS_DOCUMENT]} {rep.report_name}"}]
+    req["research_requests"] = ["사업보고서 원문(report_sections)에 있는 문장만 근거로 쓰세요. 웹 조사는 하지 마세요."]
+    req["subject"] = {"code": st.short_code, "name": st.name, "company": comp.name if comp else None,
+                      "induty_code": comp.induty_code if comp else None, "rcept_no": rep.rcept_no,
+                      "report_name": rep.report_name}
+    req["report_sections"] = tc.report_payload(session, rep)
+    req["theme_catalog"] = tc.theme_catalog(session)
+    from app.db.models import Theme
+
+    req["existing_links"] = list(session.scalars(select(Theme.slug).join(ThemeStock, ThemeStock.theme_id == Theme.id)
+                                                 .where(ThemeStock.stock_id == st.id, ThemeStock.status == "active")))
+    req["rule_suggestions"] = list(session.scalars(
+        select(Theme.slug).join(ThemeLinkSuggestion, ThemeLinkSuggestion.theme_id == Theme.id)
+        .where(ThemeLinkSuggestion.stock_id == st.id, ThemeLinkSuggestion.status == "pending",
+               ThemeLinkSuggestion.source == "rule")))
+    if not req["report_sections"]:
+        raise LookupError("추출된 사업보고서 항목이 없습니다")
+    return Built(req, datasets, excluded)
+
+
+def build_theme_discovery(session: Session, d: date, subject: str) -> Built:
+    """신규 테마 후보(동반 움직임 묶음)의 공통점 조사 요청. 사업보고서 발췌는 권한이 있을 때만 넣는다."""
+    from app.db.models import BusinessReport, BusinessReportSection, Stock, ThemeCandidate
+    from app.services import theme_classify as tc
+
+    cid = int(subject.removeprefix("cand-"))
+    cand = session.get(ThemeCandidate, cid)
+    if cand is None:
+        raise LookupError(f"테마 후보가 없습니다: {subject}")
+    datasets, excluded = _gate(session, [DS_PRICES], [DS_DOCUMENT])
+    req = _base("theme-discovery", cand.detected_date, datasets, excluded)
+    req["subject"] = {"candidate_id": str(cand.id), "source": cand.source,
+                      "period_days": (cand.stats or {}).get("period"), "corr_days": (cand.stats or {}).get("corr_days")}
+    req["metrics"] = {"members": [{k: m.get(k) for k in ("code", "name", "market", "sector", "relative_pp",
+                                                         "return_pct", "tv_ratio", "in_themes")} for m in cand.members],
+                      **{k: (cand.stats or {}).get(k) for k in ("avg_corr", "avg_relative_pp", "avg_tv_ratio",
+                                                                "sectors")}}
+    req["metrics_note"] = ("relative_pp = 기간 수익률 − 소속 시장 종목 수익률 중앙값(%p), "
+                           "tv_ratio = 최근 거래대금 평균 / 직전 20거래일 평균, "
+                           "avg_corr = 일별 등락률 상관계수 평균. 가격 동조만으로는 테마가 아닙니다.")
+    req["theme_catalog"] = [{"slug": t["slug"], "name": t["name"], "path": t["path"]}
+                            for t in tc.theme_catalog(session)]
+    if DS_DOCUMENT in datasets:
+        summaries: dict[str, dict[str, str]] = {}
+        for m in cand.members:
+            st = session.scalar(select(Stock).where(Stock.short_code == m["code"]))
+            rep = st and st.company_id and session.scalar(
+                select(BusinessReport).where(BusinessReport.company_id == st.company_id)
+                .order_by(BusinessReport.rcept_date.desc()).limit(1))
+            if not rep:
+                continue
+            q = select(BusinessReportSection.section_key, BusinessReportSection.text)
+            secs = {k: t for k, t in session.execute(
+                    q.where(BusinessReportSection.report_id == rep.id,
+                           BusinessReportSection.section_key.in_(("overview", "products"))))}
+            summaries[m["code"]] = {k: v[:1200] for k, v in secs.items()}
+        req["business_summaries"] = summaries
+        req["keyword_hints"] = (cand.stats or {}).get("hints") or []
+    return Built(req, datasets, excluded)
+
+
+SUBJECT_TYPES = {"theme-classification", "theme-discovery"}
+BUILDERS: dict[str, Callable[..., Built]] = {
     "market-summary": build_market_summary,
     "daily-story": build_daily_story,
     "macro-analysis": build_macro_analysis,
     "market-leaders": build_market_leaders,
+    "theme-classification": build_theme_classification,
+    "theme-discovery": build_theme_discovery,
 }
 JOB_TYPE_LABELS = {
     "market-summary": "시장 종합 해설",
     "daily-story": "오늘의 금융 이야기",
     "macro-analysis": "경제지표 해설",
     "market-leaders": "주도주 변화 해설",
+    "theme-classification": "기업별 테마 분류",
+    "theme-discovery": "신규 테마 조사",
 }

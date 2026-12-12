@@ -11,7 +11,17 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings
 from app.core.timeutil import today_kst
-from app.services import business_reports, daily_prices, economic, flows, leaders, market, stock_master
+from app.services import (
+    business_reports,
+    daily_prices,
+    economic,
+    flows,
+    leaders,
+    market,
+    stock_master,
+    theme_classify,
+    theme_discovery,
+)
 from app.services.provider_runtime import build_provider
 from app.storage.archive import LocalRawArchive, sync_pending_to_nas
 
@@ -196,6 +206,20 @@ def run_business_reparse(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
                                             only_outdated=not bool(p.get("all")))
 
 
+def run_theme_rule_classify(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
+    limit = int(p["limit"]) if p.get("limit") is not None else None
+    return theme_classify.rule_classify(ctx.session, codes=p.get("codes") or None, limit=limit)
+
+
+def run_theme_ai_classify(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
+    return theme_classify.enqueue_ai_classification(ctx.session, limit=int(p.get("limit", 20)),
+                                                    codes=p.get("codes") or None)
+
+
+def run_theme_discover(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
+    return theme_discovery.discover(ctx.session, _base_date(ctx, p), trigger_ai=p.get("trigger_ai", True) is not False)
+
+
 def run_ai_enqueue(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
     from app.ai import jobs as ai_jobs  # 순환 import 방지
 
@@ -244,5 +268,12 @@ REGISTRY: dict[str, JobSpec] = {s.job_type: s for s in [
             '(최근 330일 안 보고서가 있으면 건너뜀)'),
     JobSpec("dart.business_reports_reparse", None, "보관 원본으로 사업보고서 다시 추출(API 호출 없음)",
             run_business_reparse, '{} (파서 버전이 다른 것만) 또는 {"all": true} 또는 {"ids": [1,2]}'),
+    JobSpec("themes.rule_classify", None, "사업보고서 키워드로 테마 연결 제안 만들기(검토 대기)",
+            run_theme_rule_classify,
+            '{} 또는 {"codes": ["005930"]}, {"limit": 100}'),
+    JobSpec("themes.ai_classify", None, "AI 테마 분류 작업 만들기(기업당 1회, 하루 limit 개)", run_theme_ai_classify,
+            '{"limit": 20} 또는 {"codes": ["005930"]}'),
+    JobSpec("themes.discover", None, "시장 동반 움직임으로 신규 테마 후보 찾기(+AI 공통점 조사)", run_theme_discover,
+            '{"trade_date": "YYYY-MM-DD", "trigger_ai": true} (생략 시 최신 시세일)'),
     JobSpec("nas.sync", None, "원본 파일 NAS 동기화", run_nas_sync, '{"limit": 500}'),
 ]}

@@ -11,7 +11,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db, require_admin
-from app.db.models import Stock, Theme, ThemeRelationship
+from app.db.models import Stock, Theme, ThemeCandidate, ThemeLinkSuggestion, ThemeRelationship
+from app.services import market, theme_classify, theme_discovery
 from app.services import themes as th
 
 router = APIRouter(prefix="/api/admin/themes", tags=["admin-themes"], dependencies=[Depends(require_admin)])
@@ -113,6 +114,111 @@ def stock_lookup(code: str, db: Session = Depends(get_db)) -> dict:
     if d is None:
         raise HTTPException(404, f"종목이 없습니다: {code}")
     return d
+
+
+class AcceptIn(BaseModel):
+    relation_type: str | None = None
+    relevance_score: int | None = Field(None, ge=0, le=100)
+    rationale: str | None = None
+
+
+class NoteIn(BaseModel):
+    note: str | None = None
+
+
+class ApproveIn(BaseModel):
+    name: str | None = None
+    target_theme_id: int | None = None
+    parent_id: int | None = None
+    level: int | None = Field(None, ge=1, le=3)
+    keywords: list[str] | None = None
+    codes: list[str] | None = None
+    relation_type: str = "unverified"
+    note: str | None = None
+
+
+class RunIn(BaseModel):
+    action: str  # rule_classify | ai_classify | discover
+    limit: int | None = Field(None, ge=1, le=500)
+    codes: list[str] | None = None
+    trade_date: date | None = None
+
+
+@router.get("/suggestions")
+def suggestions(status: str = "pending", source: str | None = None, theme_id: int | None = None,
+                q: str | None = None, limit: int = 50, offset: int = 0, db: Session = Depends(get_db)) -> dict:
+    return theme_classify.list_suggestions(db, status=status, source=source, theme_id=theme_id, q=q,
+                                           limit=min(max(limit, 1), 200), offset=max(offset, 0))
+
+
+@router.post("/suggestions/{sid}/accept")
+def accept(sid: int, body: AcceptIn, db: Session = Depends(get_db), admin: str = Depends(require_admin)) -> dict:
+    sug = db.get(ThemeLinkSuggestion, sid)
+    if sug is None:
+        raise HTTPException(404, "제안이 없습니다")
+    return _run(db, lambda: theme_classify.accept_suggestion(db, sug, relation_type=body.relation_type,
+                                                             relevance_score=body.relevance_score,
+                                                             rationale=body.rationale, by=admin))
+
+
+@router.post("/suggestions/{sid}/reject")
+def reject(sid: int, body: NoteIn, db: Session = Depends(get_db), admin: str = Depends(require_admin)) -> dict:
+    sug = db.get(ThemeLinkSuggestion, sid)
+    if sug is None:
+        raise HTTPException(404, "제안이 없습니다")
+    _run(db, lambda: theme_classify.reject_suggestion(db, sug, note=body.note, by=admin))
+    return {"ok": True}
+
+
+@router.get("/candidates")
+def candidates(status: str = "pending", db: Session = Depends(get_db)) -> dict:
+    return {"items": theme_discovery.list_candidates(db, status=status)}
+
+
+@router.post("/candidates/{cid}/approve")
+def approve(cid: int, body: ApproveIn, db: Session = Depends(get_db), admin: str = Depends(require_admin)) -> dict:
+    cand = db.get(ThemeCandidate, cid)
+    if cand is None:
+        raise HTTPException(404, "후보가 없습니다")
+    t = _run(db, lambda: theme_discovery.approve_candidate(db, cand, **body.model_dump(), by=admin))
+    return {"theme_id": t.id, "slug": t.slug}
+
+
+@router.post("/candidates/{cid}/reject")
+def reject_cand(cid: int, body: NoteIn, db: Session = Depends(get_db), admin: str = Depends(require_admin)) -> dict:
+    cand = db.get(ThemeCandidate, cid)
+    if cand is None:
+        raise HTTPException(404, "후보가 없습니다")
+    _run(db, lambda: theme_discovery.reject_candidate(db, cand, note=body.note, by=admin))
+    return {"ok": True}
+
+
+@router.post("/candidates/{cid}/research")
+def research(cid: int, db: Session = Depends(get_db), admin: str = Depends(require_admin)) -> dict:
+    cand = db.get(ThemeCandidate, cid)
+    if cand is None:
+        raise HTTPException(404, "후보가 없습니다")
+    if cand.source != "market":
+        raise HTTPException(400, "시장 탐지 후보만 공통점 조사를 요청할 수 있습니다")
+    return theme_discovery.enqueue_discovery_ai(db, cand, by=admin, force=True)
+
+
+@router.post("/run")
+def run_action(body: RunIn, db: Session = Depends(get_db), admin: str = Depends(require_admin)) -> dict:
+    """작은 범위의 즉시 실행(관리자). 전체 기업 대상은 수집 작업으로 등록하는 것을 권장."""
+    try:
+        if body.action == "rule_classify":
+            return theme_classify.rule_classify(db, codes=body.codes, limit=body.limit)
+        if body.action == "ai_classify":
+            return theme_classify.enqueue_ai_classification(db, limit=body.limit or 20, codes=body.codes, by=admin)
+        if body.action == "discover":
+            d = body.trade_date or market.latest_price_date(db)
+            if d is None:
+                raise HTTPException(404, "저장된 시세가 없습니다")
+            return theme_discovery.discover(db, d)
+    except (ValueError, LookupError) as e:
+        raise HTTPException(400, str(e)) from None
+    raise HTTPException(400, "action 은 rule_classify·ai_classify·discover")
 
 
 @router.post("")

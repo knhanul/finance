@@ -909,3 +909,57 @@ class ThemeEvidence(Base):
     source_date: Mapped[date | None] = mapped_column(Date)
     created_by: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ThemeLinkSuggestion(Base):
+    """테마–종목 연결 제안(규칙 키워드 일치 또는 AI 분류). 관리자가 승인해야 실제 연결이 된다."""
+
+    __tablename__ = "theme_link_suggestions"
+    __table_args__ = (Index("ix_theme_suggestions_status", "status", "created_at"),
+                      Index("ix_theme_suggestions_link", "theme_id", "stock_id"))
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    theme_id: Mapped[int] = mapped_column(ForeignKey("themes.id", ondelete="CASCADE"))
+    stock_id: Mapped[int] = mapped_column(ForeignKey("stocks.id", ondelete="CASCADE"))
+    source: Mapped[str] = mapped_column(String(8))  # rule | ai
+    relation_type: Mapped[str] = mapped_column(String(24))
+    match_score: Mapped[float | None] = mapped_column(Float)  # 규칙: 키워드 일치 점수(관련성 점수 아님)
+    ai_confidence: Mapped[str | None] = mapped_column(String(8))  # low | medium | high
+    evidence: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
+    reason: Mapped[str | None] = mapped_column(Text)
+    rcept_no: Mapped[str | None] = mapped_column(String(20))
+    ai_job_id: Mapped[int | None] = mapped_column(BigInteger)
+    # pending | accepted | rejected | superseded
+    status: Mapped[str] = mapped_column(String(12), default="pending")
+    reviewed_by: Mapped[str | None] = mapped_column(String(64))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    review_note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ThemeCandidate(Base):
+    """신규 테마 후보. 시장 동반 움직임 또는 사업보고서(AI 제안)에서 나오며, 관리자 검토 후에만 테마가 된다."""
+
+    __tablename__ = "theme_candidates"
+    __table_args__ = (Index("ix_theme_candidates_status", "status", "detected_date"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source: Mapped[str] = mapped_column(String(16))  # market | ai_report | admin
+    detected_date: Mapped[date] = mapped_column(Date)
+    name: Mapped[str | None] = mapped_column(String(100))  # 제안 이름(시장 탐지는 비어 있음)
+    description: Mapped[str | None] = mapped_column(Text)
+    parent_theme_id: Mapped[int | None] = mapped_column(ForeignKey("themes.id", ondelete="SET NULL"))
+    keywords: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    members: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
+    stats: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    evidence: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
+    signature: Mapped[str | None] = mapped_column(String(200))
+    ai_job_id: Mapped[int | None] = mapped_column(BigInteger)
+    ai_result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # pending | approved | rejected
+    status: Mapped[str] = mapped_column(String(12), default="pending")
+    theme_id: Mapped[int | None] = mapped_column(ForeignKey("themes.id", ondelete="SET NULL"))
+    reviewed_by: Mapped[str | None] = mapped_column(String(64))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    review_note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
