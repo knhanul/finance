@@ -431,3 +431,43 @@ def similar_public(market: str = Query("KOSPI", pattern="^(KOSPI|KOSDAQ)$"),
     out |= {"blocked": False, "feature_defs": archive.FEATURES,
             "stories": [_story_public(s) for s in _visible_stories(db, "historical-analysis", 3)]}
     return out
+
+
+@router.get("/history/leaders")
+def leader_history_public(period: int | None = None, bucket: str = Query("month", pattern="^(week|month)$"),
+                          db: Session = Depends(get_db)) -> dict:
+    from app.services import history
+
+    out = history.leader_history(db, period=period, bucket=bucket)
+    if out.get("available"):
+        hidden = blocked(db, out["datasets"], "public_web")
+        if hidden:
+            return _blocked(hidden)
+    return out | {"blocked": False}
+
+
+@router.get("/history/themes")
+def theme_history_public(bucket: str = Query("month", pattern="^(week|month)$"), db: Session = Depends(get_db)) -> dict:
+    from app.services import history
+
+    out = history.theme_history(db, bucket=bucket)
+    if out.get("available"):
+        hidden = blocked(db, out["datasets"], "public_web")
+        if hidden:
+            return _blocked(hidden)
+    return out | {"blocked": False}
+
+
+@router.get("/longterm")
+def longterm_public(market: str = Query("KOSPI", pattern="^(KOSPI|KOSDAQ)$"), db: Session = Depends(get_db)) -> dict:
+    from app.services import history
+
+    hidden = blocked(db, [DS_PRICES], "public_web")
+    if hidden:
+        return _blocked(hidden)
+    out = history.market_long_term(db, market) | {"blocked": False}
+    rel = history.macro_relations(db, market) if out.get("available") else {"available": False}
+    if rel.get("available") and rel["items"] and blocked(db, [DS_MACRO], "public_web"):
+        rel = {"available": False, "hidden": True, "datasets": [DS_MACRO]}
+    out["macro_relations"] = rel
+    return out
