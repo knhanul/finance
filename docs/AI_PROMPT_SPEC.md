@@ -2,7 +2,7 @@
 
 ## 구성
 
-v0.2 에 구현된 파일: `backend/prompts/common/finance_skill.md`, `backend/prompts/tasks/{market-summary,daily-story,macro-analysis,market-leaders}.md`(market-leaders 는 v0.3), `theme-classification.md`·`theme-discovery.md`·`theme-analysis.md`(v0.4), `hidden-growth.md`(v0.5, 신규 발견·유형별 상위 종목의 충족 사유와 지표만 근거로 해설). theme-classification·theme-discovery 는 기사가 아니라 JSON 구조화 응답이며 `app/ai/structured.py` 가 검증해 제안·후보에만 저장한다(이야기 생성 없음). 최초 실행(`seed`) 시 DB `ai_prompt_versions` 에 v1 로 저장되며, 이후 관리자 화면에서 새 버전 작성·활성화한다. 아래 목록의 나머지는 이후 단계 계획이다.
+v0.2 에 구현된 파일: `backend/prompts/common/finance_skill.md`, `backend/prompts/tasks/{market-summary,daily-story,macro-analysis,market-leaders}.md`(market-leaders 는 v0.3), `theme-classification.md`·`theme-discovery.md`·`theme-analysis.md`(v0.4), `hidden-growth.md`(v0.5, 신규 발견·유형별 상위 종목의 충족 사유와 지표만 근거로 해설), `historical-analysis.md`(v0.6), `weekly-story.md`(v0.7, 주간 리포트 섹션 값만 근거로 한 주를 정리, 다음 주 예측 금지). theme-classification·theme-discovery 는 기사가 아니라 JSON 구조화 응답이며 `app/ai/structured.py` 가 검증해 제안·후보에만 저장한다(이야기 생성 없음). 최초 실행(`seed`) 시 DB `ai_prompt_versions` 에 v1 로 저장되며, 이후 관리자 화면에서 새 버전 작성·활성화한다. 아래 목록의 나머지는 이후 단계 계획이다.
 
 ```text
 prompts/

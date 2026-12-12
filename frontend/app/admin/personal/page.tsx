@@ -42,7 +42,7 @@ export default function PersonalAdmin() {
             {d.telegram.configured ? (
               <p className="text-sm"><Badge tone="ok">설정됨</Badge> {d.telegram.bot_username ? `@${d.telegram.bot_username}` : "봇 이름 미설정(FINANCE_TELEGRAM_BOT_USERNAME)"}</p>
             ) : (
-              <p className="text-sm text-muted"><Badge tone="warn">미설정</Badge> 기존 텔레그램 봇과 별개인 금융 전용 봇을 만들어 서버 .env 에 FINANCE_TELEGRAM_BOT_TOKEN·FINANCE_TELEGRAM_BOT_USERNAME 을 넣으세요. 화면에서는 토큰을 받지 않습니다.</p>
+              <p className="text-sm text-muted"><Badge tone="warn">미설정</Badge> 기존 텔레그램 봇과 별개인 금융 전용 봇을 만들어 서버 .env 에 <code className="break-all">FINANCE_TELEGRAM_BOT_TOKEN</code>·<code className="break-all">FINANCE_TELEGRAM_BOT_USERNAME</code> 을 넣으세요. 화면에서는 토큰을 받지 않습니다.</p>
             )}
             <p className="mt-2 text-xs text-muted">메시지에는 public_web·third_party 권한이 모두 확인된 데이터만 싣습니다.</p>
             {d.telegram.deliveries.length > 0 && (

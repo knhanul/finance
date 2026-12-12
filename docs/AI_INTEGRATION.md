@@ -83,6 +83,7 @@ ai_story_events(id, story_id, action, actor, detail, at)   # 수정 전 값·발
 | `theme-discovery` | 일별 시세 (+`dart/document` 허용 시 사업 내용 요약) | 테마 후보 탐지 시(평일 14:45) + 관리자 재조사(v0.4) |
 | `theme-analysis` | 테마 온도 계산에 쓴 모든 데이터셋 (+`dart/document` 허용 시 근거 발췌) | 평일 14:55 (`ai_theme_analysis`, v0.4) |
 | `hidden-growth` | 숨은 상승주 탐색에 쓴 모든 데이터셋(시세·지수·수급·재무) | 탐색에서 신규 발견 시 자동(`ai_on_new`) + `ai.enqueue` 수동(v0.5) |
+| `weekly-story` | 일별 시세 필수, 주간 리포트의 각 섹션은 계산 데이터셋의 `ai_transfer` 가 허용된 것만 | 토 08:20 (`ai_weekly_story`, v0.7). 최신 주간 리포트(저장된 계산 결과)만 전달 |
 | `historical-analysis` | 일별 시세(시장 스냅샷) | `ai.enqueue` 수동(v0.6). 과거 유사 시장 검색 결과(날짜·특징 차이·이후 수익률 요약)만 전달하며 예측 금지 |
 
 필수 데이터셋의 `ai_transfer` 가 허용되지 않으면 작업 생성이 거부된다(409). 선택 데이터셋은 요청에서 빠지고 `excluded_datasets` 에 기록된다.

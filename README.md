@@ -128,6 +128,14 @@ docker compose exec api python -m app.cli enqueue public_data.listed_sync
 4. **기업 관계** — `relations.suggest`(매일 03:30)가 사업보고서 계열회사·타법인 출자 항목에서 제안을 만든다. 관리자 「기업 관계」에서 승인해야 공개된다. 공급사·고객사·경쟁사는 직접 추가(원문 문장 또는 확인 출처 메모 필요).
 5. **권한** — 타임머신·유사 시장·변화 역사·장기 분석은 각 결과를 계산한 데이터셋(시세, 필요 시 지수·수급·재무)의 `public_web` 이 필요하다. 경제 지표 섹션·상관은 `ecos/statistics`, 관계 근거 문장은 `dart/document` 의 `public_web` 이 있어야 표시된다.
 
+## v0.7 운영 (개인화)
+
+1. **회원** — 누니 ID(카카오)로 로그인한 회원이 「내 금융」에서 관심 종목·테마를 등록하면 그때 `users` 행이 생긴다. 회원은 「알림·텔레그램 설정」에서 개인 데이터를 모두 지울 수 있다.
+2. **알림** — `alerts.generate`(평일 15:15)가 시세·주도주·숨은 상승주·테마 계산이 끝난 뒤 관심 항목의 변화를 알림으로 만든다. 근거 데이터셋의 `public_web` 이 허용돼야 한다(사업보고서 공시 알림은 `dart/disclosure_list`).
+3. **리포트** — `reports.build` 가 일간(평일 15:20)·주간(토 08:10) 리포트를 만든다. 수동: 관리자 「개인화·리포트」 또는 `{"kind":"weekly","date":"2026-12-11"}`. AI 주간 금융 이야기(`weekly-story`, 토 08:20)는 시세 `ai_transfer` 가 필요하다.
+4. **텔레그램 브리핑(선택)** — 기존 텔레그램 봇·OpenClaw 설정은 건드리지 않는다. BotFather 에서 **금융 전용 봇을 새로 만들어** 서버 `.env` 에 `FINANCE_TELEGRAM_BOT_TOKEN`·`FINANCE_TELEGRAM_BOT_USERNAME` 을 넣고 api·worker 를 재시작한 뒤, 관리자 「개인화·리포트」의 「봇 확인」으로 연결을 확인한다. 브리핑에는 `public_web` 과 `third_party`(제3자 서비스 전송)가 **모두** 허용된 데이터셋만 실린다. 일간 평일 15:40, 주간 토 09:10(`telegram.briefing`).
+5. **PWA** — HTTPS 로 서비스하면 모바일 브라우저에서 「홈 화면에 추가」로 설치된다. 서비스 워커는 금융 수치·개인 화면을 캐시하지 않는다.
+
 ## 개발
 
 ```bash

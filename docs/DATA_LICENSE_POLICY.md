@@ -40,6 +40,9 @@
 | 시장 스냅샷·유사 시장·장기 분석(v0.6) | `public_data/stock_price_info` (스냅샷은 시세 파생값). 지표 상관은 `ecos/statistics` 도 필요 |
 | 금융 타임머신(v0.6) | 섹션별: 시장 `public_data/stock_price_info`(+지수 `kis/domestic_quotes`), 주도주·테마·숨은 상승주는 당시 계산 데이터셋, 경제 지표 `ecos/statistics`, 공시 `dart/document` |
 | 기업 관계·지식 그래프(v0.6) | 관계·테마 구성·업종은 관리자 확정 구조 정보라 권한 없이 공개. 사업보고서 근거 문장은 `dart/document` 의 `public_web` 이 있어야 표시(없으면 접수번호·보고서 링크만) |
+| 개인 대시보드·알림(v0.7) | 섹션·알림마다 근거 데이터셋의 `public_web`. 알림은 생성 시와 조회 시 두 번 확인(권한이 바뀌면 본문을 숨김). 사업보고서 공시 알림은 `dart/disclosure_list` |
+| 일간·주간 리포트(v0.7) | 섹션별 계산 데이터셋의 `public_web`(공개 화면), `ai_transfer`(`weekly-story`) |
+| 텔레그램 브리핑(v0.7) | 섹션·알림마다 `public_web` **과** `third_party`(제3자 서비스 전송) 모두 허용. 하나라도 없으면 그 섹션은 빼고 “권한 확인 전” 한 줄만 보낸다 |
 
 공개 홈·시장·거시 화면과 AI 작업은 위 데이터셋의 `public_web`/`ai_transfer` 를 각각 `allowed`(또는 `conditional`)로 바꾸기 전까지 “권한 확인 전” 안내만 표시한다.
 

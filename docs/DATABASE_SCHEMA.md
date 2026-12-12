@@ -189,6 +189,16 @@ erDiagram
 | `market_snapshots` | 시장 스냅샷(0012). PK (trade_date, market). 시가총액 가중·중앙값 수익률, 상승 비율, 거래대금, 종목 수, 지수 수준(가중 수익률 누적), 특징 JSON(그날까지 자료로 계산), 버전 `snap-1`, 데이터셋 |
 | `company_relationships` | 기업 간 관계(0013). from/to 기업, 관계 유형(affiliate·investment·supplier·customer·competitor·partner), 상태(suggested·active·rejected·removed), 출처(rule·admin), 근거 JSON 목록(사업보고서 접수번호·항목·원문 문장 또는 관리자 메모), 검토자·검토 시각. 유니크 (from, to, 유형) |
 
+### 개인화 (v0.7, 마이그레이션 0014)
+
+| 테이블 | 설명 |
+|---|---|
+| `users` | 회원. 누니 ID 회원 ID(`nuni_sub`, 유니크)·닉네임·이메일(로그인 시 받은 값)·설정 JSON(알림 종류·가격 변동 기준·텔레그램 옵션)·텔레그램 chat id·연결 시각·연결 코드 **해시**와 만료·최근 접속. 개인 기능을 처음 쓸 때 생성, 회원이 삭제하면 아래 테이블까지 함께 삭제 |
+| `watchlist_items` | 관심 항목. 회원·유형(stock·theme)·대상(단축코드·테마 slug)·메모. 유니크 (회원, 유형, 대상) |
+| `user_notifications` | 알림. 종류·대상·거래일·제목·본문·링크·근거 데이터셋·중복 키(회원별 유니크)·읽음·텔레그램 발송 시각 |
+| `finance_reports` | 일간·주간 리포트. 기간·제목·섹션 JSON(계산 결과와 데이터셋)·버전 `rp-1`. 유니크 (종류, 기간 끝) |
+| `telegram_deliveries` | 텔레그램 발송 기록. 회원·종류·기간(유니크)·상태·오류(토큰 미포함). 메시지 본문은 저장하지 않음 |
+
 ### 계획 (요구사항 8.3 기준, 구현 단계)
 
 | 그룹 | 테이블 | 단계 |
@@ -197,7 +207,6 @@ erDiagram
 | 기업 | `industry_classifications`, `listing_history`, `corporate_actions` | v0.2–v0.5 |
 | 공시·재무 | `disclosures`, `disclosure_documents`, `disclosure_revisions`, `dividends`, `shareholder_history` | 이후 |
 | 거시 | `economic_calendar`, `exchange_rates`, `interest_rates`(카탈로그 뷰로 대체 검토) | v0.2 |
-| 사용자 | `users`, `watchlists` | v0.7 (v0.1은 단일 관리자 계정을 .env 로 관리) |
 
 ## 3. 설계 결정
 
