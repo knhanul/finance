@@ -298,12 +298,63 @@ def build_theme_discovery(session: Session, d: date, subject: str) -> Built:
     return Built(req, datasets, excluded)
 
 
+def build_theme_analysis(session: Session, d: date) -> Built:
+    """테마 온도 상위·상승·하락·생애주기 변화·신규 테마 → 테마 흐름 해설."""
+    from app.db.models import ThemeEvidence, ThemeScore
+    from app.services import theme_scores as ts
+
+    rows = list(session.scalars(select(ThemeScore).where(ThemeScore.trade_date == d)))
+    if not any(r.score is not None for r in rows):
+        raise LookupError(f"{d} 테마 온도 계산 결과가 없습니다(themes.scores 먼저 실행)")
+    # 점수는 계산에 쓴 모든 데이터셋에서 파생되므로 모두 필수. 사업보고서 발췌는 선택.
+    used = sorted({ds for r in rows for ds in (r.datasets or [])})
+    datasets, excluded = _gate(session, used, [DS_DOCUMENT])
+    ov = ts.themes_overview(session, d, top=10)
+    assert ov is not None
+    keep = ("slug", "name", "score", "rank", "delta", "return_pct", "up_ratio", "member_count", "coverage",
+            "lifecycle_label")
+
+    def strip(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [{k: it.get(k) for k in keep} for it in items]
+
+    by_id = {r.theme_id: r for r in rows}
+    top_members = {}
+    for it in ov["hot"][:5]:
+        r = by_id.get(it["id"])
+        if r:
+            top_members[it["slug"]] = [{k: x.get(k) for k in ("code", "name", "return_pct", "rel_pct")}
+                                       for x in (r.metrics or {}).get("stocks", [])[:5]]
+    req = _base("theme-analysis", d, datasets, excluded)
+    req["subject"] = {"period_days": ts.validate_params(ts.active_version(session).params)["period"],
+                      "themes_scored": ov["total_scored"]}
+    req["metrics"] = {
+        "hot": strip(ov["hot"]), "rising": strip(ov["rising"]), "declining": strip(ov["declining"]),
+        "top_members": top_members,
+        "score_note": ("테마 온도는 구성 종목의 시장 대비 수익률·거래대금 증가·상승 종목 비율·수급을 테마 간 백분위로 "
+                       "합친 0~100 값. delta 는 5회 전 계산 대비 변화. 확보되지 않은 지표(뉴스·웹 관심도)는 제외하고 "
+                       "재정규화함(coverage). 투자 추천이 아님."),
+    }
+    req["states"] = {"lifecycle_changes": [{k: c.get(k) for k in ("name", "from_label", "to_label", "score")}
+                                           for c in ov["lifecycle_changes"]],
+                     "new_themes": [{"name": t["name"], "score": t["score"]} for t in ov["new"]]}
+    if DS_DOCUMENT in datasets:
+        ev = {}
+        for it in ov["hot"][:5]:
+            ex = list(session.scalars(select(ThemeEvidence.excerpt).where(
+                ThemeEvidence.theme_id == it["id"], ThemeEvidence.source_type == "business_report").limit(2)))
+            if ex:
+                ev[it["slug"]] = [x[:300] for x in ex]
+        req["evidence_excerpts"] = ev
+    return Built(req, datasets, excluded)
+
+
 SUBJECT_TYPES = {"theme-classification", "theme-discovery"}
 BUILDERS: dict[str, Callable[..., Built]] = {
     "market-summary": build_market_summary,
     "daily-story": build_daily_story,
     "macro-analysis": build_macro_analysis,
     "market-leaders": build_market_leaders,
+    "theme-analysis": build_theme_analysis,
     "theme-classification": build_theme_classification,
     "theme-discovery": build_theme_discovery,
 }
@@ -312,6 +363,7 @@ JOB_TYPE_LABELS = {
     "daily-story": "오늘의 금융 이야기",
     "macro-analysis": "경제지표 해설",
     "market-leaders": "주도주 변화 해설",
+    "theme-analysis": "테마 흐름 해설",
     "theme-classification": "기업별 테마 분류",
     "theme-discovery": "신규 테마 조사",
 }

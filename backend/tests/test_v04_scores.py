@@ -45,7 +45,7 @@ def tdb(sf):
 def test_scores_rank_and_coverage(tdb):
     with tdb() as s:
         out = ts.compute_theme_scores(s, LAST)
-        assert out["themes"] == 3 and out["skipped_small"] >= 2  # 1종목 테마(세부·소형)는 계산하지 않음
+        assert out["themes"] == 3 and out["skipped_small"] == 2 and out["no_members"] >= 0  # 1종목 테마(세부·소형)는 계산하지 않음
         rows = {r.theme_id: r for r in s.scalars(select(ScoreQ))}
         names = {t.id: t.slug for t in s.scalars(select(Theme))}
         by_slug = {names[k]: v for k, v in rows.items()}

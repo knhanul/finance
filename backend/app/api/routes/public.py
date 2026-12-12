@@ -26,6 +26,8 @@ from app.db.models import (
 )
 from app.services import flows as flow_svc
 from app.services import leaders as leader_svc
+from app.services import theme_scores as theme_svc
+from app.services.business_reports import DS_DOCUMENT
 from app.services.flows import DS_FLOWS
 from app.services.market import DS_INDEX, DS_MACRO, DS_PRICES, STATE_LABELS
 
@@ -233,4 +235,51 @@ def flows_public(db: Session = Depends(get_db)) -> dict:
     out = flow_svc.flows_overview(db, d)
     out["blocked"] = False
     out["available"] = True
+    return out
+
+
+# ── 테마(v0.4) ────────────────────────────────────────────────
+def _theme_datasets(db: Session, d: date) -> list[str]:
+    from app.db.models import ThemeScore
+
+    return sorted({ds for row in db.scalars(select(ThemeScore.datasets).where(ThemeScore.trade_date == d))
+                   for ds in (row or [])})
+
+
+@router.get("/themes")
+def themes_public(db: Session = Depends(get_db)) -> dict:
+    d = theme_svc.latest_score_date(db)
+    if d is None:
+        return {"blocked": False, "available": False}
+    hidden = blocked(db, _theme_datasets(db, d) or [DS_PRICES], "public_web")
+    if hidden:
+        return _blocked(hidden)
+    out = theme_svc.themes_overview(db, d, top=12) or {}
+    out |= {"blocked": False, "available": True, "labels": theme_svc.labels(),
+            "stories": [_story_public(s) for s in _visible_stories(db, "theme-analysis", 3)]}
+    return out
+
+
+@router.get("/themes/{slug}")
+def theme_public(slug: str, db: Session = Depends(get_db)) -> dict:
+    out = theme_svc.theme_public_detail(db, slug)
+    if out is None:
+        raise HTTPException(404, "테마가 없습니다")
+    score = out["score"]
+    hidden = blocked(db, score["datasets"], "public_web") if score else []
+    out["scores_hidden"] = bool(hidden)
+    if hidden:
+        # 테마 구성(관리자가 정리한 정보)은 보여주되, 시세에서 파생된 값은 숨긴다
+        out["score"], out["history"], out["lifecycle_history"] = None, [], []
+        out["hidden_datasets"] = hidden
+        for m in out["members"]:
+            m["return_pct"] = m["rel_pct"] = m["trading_value"] = None
+    # 사업보고서 발췌·연결 근거는 OpenDART 원문 공개 권한이 있을 때만
+    out["evidence_hidden"] = bool(blocked(db, [DS_DOCUMENT], "public_web"))
+    if out["evidence_hidden"]:
+        for m in out["members"]:
+            m["evidence"], m["rationale"] = [], None
+    out["blocked"] = False
+    out["labels"] = theme_svc.labels()
+    out["stories"] = [] if hidden else [_story_public(s) for s in _visible_stories(db, "theme-analysis", 2)]
     return out

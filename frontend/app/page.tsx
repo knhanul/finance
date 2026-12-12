@@ -4,17 +4,21 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { MarketCard } from "@/components/market-blocks";
 import { BlockedNote, Change, Empty, H2, PublicShell } from "@/components/public";
-import { fmtAsOf, fmtPeriod, type Home, type LeadersResp, num, publicApi } from "@/lib/public";
+import { TempBar } from "@/components/theme-charts";
+import { fmtAsOf, fmtPeriod, type Home, type LeadersResp, num, publicApi, type ThemesResp } from "@/lib/public";
 
 export default function HomePage() {
   const [data, setData] = useState<Home | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [leaders, setLeaders] = useState<LeadersResp | null>(null);
+  const [themes, setThemes] = useState<ThemesResp | null>(null);
   useEffect(() => {
     publicApi<Home>("/api/public/home").then(setData).catch((e) => setError(e.message));
     publicApi<LeadersResp>("/api/public/leaders?period=20").then(setLeaders).catch(() => setLeaders(null));
+    publicApi<ThemesResp>("/api/public/themes").then(setThemes).catch(() => setThemes(null));
   }, []);
   const lead = leaders && !leaders.blocked && leaders.available ? leaders : null;
+  const hot = themes && !themes.blocked && themes.available ? themes : null;
 
   return (
     <PublicShell active="/">
@@ -79,6 +83,27 @@ export default function HomePage() {
                   ))}
                 </ol>
                 <p className="mt-3 text-right text-sm"><Link href="/leaders" className="border-b border-ink">주도주 순위와 변화 →</Link></p>
+              </>
+            )}
+          </section>
+
+          <section>
+            <H2 aside={hot ? `${hot.trade_date} · 5거래일 기준` : undefined}>오늘의 인기 테마</H2>
+            {themes?.blocked ? <BlockedNote message={themes.message} datasets={themes.datasets} /> : !hot ? (
+              <Empty>아직 계산된 테마 온도가 없습니다.</Empty>
+            ) : (
+              <>
+                <ol className="grid gap-x-8 sm:grid-cols-2 [&>*]:min-w-0">
+                  {hot.hot.slice(0, 6).map((t) => (
+                    <li key={t.id} className="flex items-center gap-3 border-b border-line/60 py-2 text-sm">
+                      <span className="w-5 font-semibold">{t.rank}</span>
+                      <Link href={`/themes/${t.slug}`} className="min-w-0 flex-1 truncate hover:underline">{t.name}
+                        {t.lifecycle_label && <span className="ml-1 text-[11px] text-muted">{t.lifecycle_label}</span>}</Link>
+                      <TempBar score={t.score} label={t.name} />
+                    </li>
+                  ))}
+                </ol>
+                <p className="mt-3 text-right text-sm"><Link href="/themes" className="border-b border-ink">테마 온도와 흐름 →</Link></p>
               </>
             )}
           </section>

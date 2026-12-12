@@ -369,7 +369,8 @@ def compute_theme_scores(session: Session, d: date) -> dict[str, Any]:
     log.info("theme scores %s: %d themes, %d lifecycle changes", d, len(raw), len(changes))
     return {"trade_date": d.isoformat(), "version": ver.version, "themes": len(raw),
             "scored": sum(1 for s in scored.values() if s["score"] is not None),
-            "skipped_small": sum(1 for t in themes if t not in raw), "lifecycle_changes": len(changes)}
+            "skipped_small": sum(1 for t in themes if t not in raw and members.get(t)),
+            "no_members": sum(1 for t in themes if not members.get(t)), "lifecycle_changes": len(changes)}
 
 
 # ── 조회 ───────────────────────────────────────────────────────
@@ -419,7 +420,8 @@ def themes_overview(session: Session, d: date | None = None, *, top: int = 10) -
                 (by_id.get(t.id) and by_id[t.id].lifecycle_state == "emerging"))][:top]
     historical = [_brief(t, None) for t in themes.values() if t.status == "historical"][:top]
     changes = []
-    for h in session.scalars(select(ThemeLifecycleHistory).where(ThemeLifecycleHistory.trade_date == d)):
+    for h in session.scalars(select(ThemeLifecycleHistory).where(ThemeLifecycleHistory.trade_date == d,
+                                                                 ThemeLifecycleHistory.to_state.is_not(None))):
         t = themes.get(h.theme_id)
         if t:
             changes.append({"slug": t.slug, "name": t.name, "from": h.from_state, "to": h.to_state,
@@ -500,7 +502,8 @@ def theme_public_detail(session: Session, slug: str, *, days: int = 120) -> dict
             related.append({"slug": o.slug, "name": o.name, "type": rtype})
     lc = [{"trade_date": h.trade_date.isoformat(), "from": h.from_state, "to": h.to_state,
            "to_label": LIFECYCLE_LABELS.get(h.to_state or ""), "score": h.score}
-          for h in session.scalars(select(ThemeLifecycleHistory).where(ThemeLifecycleHistory.theme_id == t.id)
+          for h in session.scalars(select(ThemeLifecycleHistory).where(ThemeLifecycleHistory.theme_id == t.id,
+                                                                       ThemeLifecycleHistory.to_state.is_not(None))
                                    .order_by(ThemeLifecycleHistory.trade_date.desc()).limit(20))]
     parent = themes.get(t.parent_id) if t.parent_id else None
     return {

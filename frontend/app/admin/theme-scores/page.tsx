@@ -48,9 +48,9 @@ export default function ThemeScoresAdmin() {
             <input type="date" className="rounded border border-line bg-white px-2 py-1 text-sm text-ink" value={date} onChange={(e) => setDate(e.target.value)} />
           </label>
           <Button variant="primary" onClick={() => run(async () => {
-            const r = await api<{ trade_date: string; version: string; themes: number; scored: number; skipped_small: number; lifecycle_changes: number }>(
+            const r = await api<{ trade_date: string; version: string; themes: number; scored: number; skipped_small: number; no_members: number; lifecycle_changes: number }>(
               "/api/admin/themes/scores/compute", { method: "POST", body: JSON.stringify({ trade_date: date || null }) });
-            return `${r.trade_date} 계산 완료(${r.version}): ${r.themes}개 테마 중 ${r.scored}개 점수 · 구성 종목 부족 ${r.skipped_small}개 제외 · 생애주기 변화 ${r.lifecycle_changes}건`;
+            return `${r.trade_date} 계산 완료(${r.version}): ${r.themes}개 테마 중 ${r.scored}개 점수 · 구성 종목 3개 미만 ${r.skipped_small}개 제외(종목 없는 테마 ${r.no_members}개) · 생애주기 변화 ${r.lifecycle_changes}건`;
           })}>계산</Button>
           <span className="text-xs text-muted">생애주기 판단에는 이력이 필요합니다. 「수집 작업」에서 themes.scores 에 {`{"start":"YYYY-MM-DD","end":"YYYY-MM-DD"}`} 로 과거 기간을 일괄 계산하세요.</span>
         </div>

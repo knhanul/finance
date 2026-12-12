@@ -193,3 +193,43 @@ export function fmtPeriod(p: string): string {
   if (/^\d{6}$/.test(p)) return `${p.slice(0, 4)}.${p.slice(4)}`;
   return p;
 }
+
+// ── 테마(v0.4) ──
+export type ThemeBrief = {
+  id: number; slug: string; name: string; level: number; status: string; lifecycle: string | null; lifecycle_label: string | null;
+  score: number | null; rank: number | null; coverage: number | null; delta: number | null; return_pct: number | null;
+  up_ratio: number | null; member_count: number | null;
+};
+export type ThemeLabels = { components: Record<string, string>; lifecycle: Record<string, string>; unavailable: Record<string, string> };
+export type ThemesResp =
+  | Blocked
+  | { blocked: false; available: false }
+  | {
+      blocked: false; available: true; trade_date: string; hot: ThemeBrief[]; rising: ThemeBrief[]; declining: ThemeBrief[];
+      new: ThemeBrief[]; historical: ThemeBrief[]; total_scored: number; datasets: string[];
+      lifecycle_changes: { slug: string; name: string; from: string | null; to: string | null; from_label: string | null; to_label: string | null; score: number | null }[];
+      graph: { nodes: { id: number; slug: string; name: string; score: number | null }[]; edges: { a: number; b: number; type: string; shared: number }[] };
+      labels: ThemeLabels; stories: StoryCard[];
+    };
+export type ThemeMember = {
+  code: string; name: string; market: string | null; relation_type: string; relevance_score: number | null; rationale: string | null;
+  return_pct: number | null; rel_pct: number | null; trading_value: number | null;
+  evidence: { source_type: string; excerpt: string; url: string | null; source_date: string | null; section: string | null }[];
+};
+export type ThemeDetail = {
+  blocked: false; scores_hidden: boolean; evidence_hidden: boolean; hidden_datasets?: string[];
+  theme: { id: number; slug: string; name: string; level: number; status: string; description: string | null; keywords: string[];
+    parent: { slug: string; name: string } | null; children: { slug: string; name: string }[] };
+  score: null | { trade_date: string; score: number | null; rank: number | null; coverage: number; components: Record<string, number>;
+    applied_weights: Record<string, number>; lifecycle: string | null; lifecycle_label: string | null; datasets: string[];
+    metrics: { return_pct?: number | null; rel_return_pct?: number | null; tv_ratio?: number | null; up_ratio?: number | null;
+      trading_value_text?: string | null; members_total?: number; members_priced?: number; members_with_flows?: number;
+      missing?: Record<string, string>; benchmark?: string } };
+  history: { trade_date: string; score: number | null; rank: number | null }[];
+  members: ThemeMember[]; related: { slug: string; name: string; type: string }[];
+  lifecycle_history: { trade_date: string; from: string | null; to: string | null; to_label: string | null; score: number | null }[];
+  labels: ThemeLabels; stories: StoryCard[];
+};
+export const RELATION_LABELS: Record<string, string> = {
+  direct: "직접 사업", indirect: "간접 사업", new_business: "신규 사업 추진", market_expectation: "시장 기대", unverified: "검증 전",
+};
