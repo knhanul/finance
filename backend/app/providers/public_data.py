@@ -1,9 +1,9 @@
 """공공데이터포털(data.go.kr) 금융위원회 API Provider.
 
-대상 서비스(기본 URL https://apis.data.go.kr/1160100/service):
-  - GetStockSecuritiesInfoService/getStockPriceInfo   주식시세정보
-  - GetKrxListedInfoService/getItemInfo               KRX상장종목정보
-  - GetMarketIndexInfoService/getStockMarketIndex     지수시세정보
+대상 서비스(기본 URL https://apis.data.go.kr/1160100, V2 명세):
+  - GetStockSecuritiesInfoService_V2/getStockPriceInfo_V2   주식시세정보
+  - GetKrxListedInfoService_V2/getItemInfo_V2               KRX상장종목정보
+  - GetMarketIndexInfoService_V2/getStockMarketIndex_V2     지수시세정보
 
 ⚠ 이 개발 세션에서는 apis.data.go.kr 접근이 네트워크 정책으로 차단되어 실제 응답을 확인하지 못했다.
    서비스 경로·파라미터·필드명은 공공데이터포털 활용가이드(개발 당시 알려진 명세)를 기반으로 하며,
@@ -40,10 +40,10 @@ from app.providers.base import (
 
 log = logging.getLogger(__name__)
 
-BASE_URL = "https://apis.data.go.kr/1160100/service"
-EP_STOCK_PRICE = "GetStockSecuritiesInfoService/getStockPriceInfo"
-EP_LISTED = "GetKrxListedInfoService/getItemInfo"
-EP_MARKET_INDEX = "GetMarketIndexInfoService/getStockMarketIndex"
+BASE_URL = "https://apis.data.go.kr/1160100"
+EP_STOCK_PRICE = "GetStockSecuritiesInfoService_V2/getStockPriceInfo_V2"
+EP_LISTED = "GetKrxListedInfoService_V2/getItemInfo_V2"
+EP_MARKET_INDEX = "GetMarketIndexInfoService_V2/getStockMarketIndex_V2"
 
 PAGE_SIZE = 1000
 
