@@ -153,6 +153,7 @@ DEFAULT_SCHEDULE: list[dict[str, Any]] = [
     {"id": "market_snapshots", "time": "15:05", "days": "weekdays", "job_type": "archive.snapshots",
      "enabled": True},
     {"id": "relation_suggest", "time": "03:30", "days": "daily", "job_type": "relations.suggest", "enabled": True},
+    {"id": "user_alerts", "time": "15:15", "days": "weekdays", "job_type": "alerts.generate", "enabled": True},
     {"id": "dart_financials", "time": "21:00", "days": "weekdays", "job_type": "dart.financials", "enabled": True},
     {"id": "missing", "time": "23:30", "days": "daily", "job_type": "quality.missing_scan", "enabled": True},
     {"id": "nas", "time": "02:00", "days": "daily", "job_type": "nas.sync", "enabled": True,

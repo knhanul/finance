@@ -278,6 +278,12 @@ def run_relations_suggest(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
     return relations.suggest_from_reports(ctx.session, company_ids=ids)
 
 
+def run_alerts(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
+    from app.services import alerts
+
+    return alerts.generate_alerts(ctx.session, _base_date(ctx, p))
+
+
 def run_ai_enqueue(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
     from app.ai import jobs as ai_jobs  # 순환 import 방지
 
@@ -348,5 +354,7 @@ REGISTRY: dict[str, JobSpec] = {s.job_type: s for s in [
             "{}"),
     JobSpec("relations.suggest", None, "사업보고서 계열회사·타법인 출자 항목으로 기업 관계 제안(검토 대기)",
             run_relations_suggest, '{} 또는 {"codes": ["005930"]}'),
+    JobSpec("alerts.generate", None, "관심 종목·테마 변화 알림 만들기(저장된 결과 기준, 공개 권한 확인)", run_alerts,
+            '{"trade_date": "YYYY-MM-DD"} (생략 시 최신 시세일)'),
     JobSpec("nas.sync", None, "원본 파일 NAS 동기화", run_nas_sync, '{"limit": 500}'),
 ]}
