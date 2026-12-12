@@ -14,18 +14,16 @@ import httpx
 import pytest
 import respx
 from fastapi.testclient import TestClient
-from pydantic import SecretStr
 from sqlalchemy import select, update
 
 from app.api.deps import get_session_factory
 from app.core.config import get_settings
-from app.core.security import hash_password
 from app.db.models import BusinessReport, BusinessReportSection, Company, DataLicense, Stock, StorageObject
 from app.providers.base import AuthError, NoDataError
 from app.providers.dart import DartProvider
 from app.services import business_reports as br
 from app.storage.archive import LocalRawArchive
-from tests.conftest import make_settings, no_sleep
+from tests.conftest import make_settings, no_sleep, session_cookie
 
 DART = "https://opendart.fss.or.kr/api"
 TODAY = date(2026, 12, 12)
@@ -270,7 +268,7 @@ def test_admin_business_report_api(sf, tmp_path):
 
     _seed_companies(sf)
     _mock_dart()
-    settings = make_settings(tmp_path, admin_password_hash=SecretStr(hash_password("very-long-password")))
+    settings = make_settings(tmp_path)
     with sf() as s:
         br.collect_business_reports(s, DartProvider(settings, sleep=no_sleep), today=TODAY)
     app = create_app()
@@ -278,8 +276,7 @@ def test_admin_business_report_api(sf, tmp_path):
     app.dependency_overrides[get_session_factory] = lambda: sf
     c = TestClient(app)
     assert c.get("/api/admin/business-reports").status_code == 401
-    tok = c.post("/api/auth/login", json={"username": "admin", "password": "very-long-password"}).json()
-    h = {"Authorization": f"Bearer {tok['access_token']}"}
+    h = session_cookie(settings)
     lst = c.get("/api/admin/business-reports", headers=h).json()
     assert lst["total"] == 2 and lst["coverage"]["universe"] == 3
     assert lst["coverage"]["by_status"] == {"parsed": 2} and lst["coverage"]["section_counts"]["overview"] == 2

@@ -2,12 +2,10 @@ from __future__ import annotations
 
 import pytest
 from fastapi.testclient import TestClient
-from pydantic import SecretStr
 
 from app.api.deps import get_session_factory
 from app.core.config import get_settings
-from app.core.security import hash_password
-from tests.conftest import make_settings
+from tests.conftest import ADMIN_SUB, make_settings, session_cookie
 
 pytestmark = [pytest.mark.mock, pytest.mark.db]
 
@@ -16,18 +14,17 @@ pytestmark = [pytest.mark.mock, pytest.mark.db]
 def client(sf, tmp_path):
     from app.api.main import create_app
 
-    settings = make_settings(tmp_path, admin_password_hash=SecretStr(hash_password("very-long-password")),
-                             kis_app_key=None)
+    settings = make_settings(tmp_path, kis_app_key=None)
     app = create_app()
     app.dependency_overrides[get_settings] = lambda: settings
     app.dependency_overrides[get_session_factory] = lambda: sf
-    return TestClient(app)
+    c = TestClient(app)
+    c.settings = settings  # type: ignore[attr-defined]
+    return c
 
 
 def _login(client) -> dict:
-    r = client.post("/api/auth/login", json={"username": "admin", "password": "very-long-password"})
-    assert r.status_code == 200, r.text
-    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+    return session_cookie(client.settings)
 
 
 def test_health(client, sf):
@@ -46,7 +43,8 @@ def test_health(client, sf):
 
 def test_admin_requires_auth(client):
     assert client.get("/api/admin/providers").status_code == 401
-    assert client.post("/api/auth/login", json={"username": "admin", "password": "x"}).status_code == 401
+    # 예전 아이디/비밀번호 로그인은 없앴다
+    assert client.post("/api/auth/login", json={"username": "admin", "password": "x"}).status_code == 410
 
 
 def test_providers_masked_and_test_not_configured(client):
@@ -83,7 +81,7 @@ def test_licenses_default_unverified_and_patch(client):
     rows = client.get("/api/admin/licenses", headers=h).json()
     assert rows and all(r["ai_transfer"] == "unverified" and r["public_web"] == "unverified" for r in rows)
     r = client.patch(f"/api/admin/licenses/{rows[0]['id']}", headers=h, json={"personal_use": "allowed"}).json()
-    assert r["personal_use"] == "allowed" and r["verified_by"] == "admin"
+    assert r["personal_use"] == "allowed" and r["verified_by"] == "nuni:" + ADMIN_SUB  # 감사 기록은 누니 회원 ID
     assert client.patch(f"/api/admin/licenses/{rows[0]['id']}", headers=h,
                         json={"personal_use": "maybe"}).status_code == 422
 

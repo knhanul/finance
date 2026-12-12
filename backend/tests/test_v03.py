@@ -12,14 +12,12 @@ import httpx
 import pytest
 import respx
 from fastapi.testclient import TestClient
-from pydantic import SecretStr
 from sqlalchemy import func, select, update
 
 from app.ai import jobs as ai
 from app.ai.licenses import LicenseBlockedError
 from app.api.deps import get_session_factory
 from app.core.config import get_settings
-from app.core.security import hash_password
 from app.db.models import (
     AiJob,
     DataLicense,
@@ -40,7 +38,7 @@ from app.providers.kis import (
     normalize_investor_row,
 )
 from app.services import daily_prices, flows, leaders, market
-from tests.conftest import make_settings, no_sleep
+from tests.conftest import make_settings, no_sleep, session_cookie
 
 pytestmark = [pytest.mark.mock, pytest.mark.db]
 KIS = DOMAINS["real"]
@@ -432,13 +430,12 @@ def test_views(ldb):
 def client(ldb, tmp_path):
     from app.api.main import create_app
 
-    settings = make_settings(tmp_path, admin_password_hash=SecretStr(hash_password("very-long-password")))
+    settings = make_settings(tmp_path)
     app = create_app()
     app.dependency_overrides[get_settings] = lambda: settings
     app.dependency_overrides[get_session_factory] = lambda: ldb
     c = TestClient(app)
-    r = c.post("/api/auth/login", json={"username": "admin", "password": "very-long-password"})
-    c.admin = {"Authorization": f"Bearer {r.json()['access_token']}"}  # type: ignore[attr-defined]
+    c.admin = session_cookie(settings)  # type: ignore[attr-defined]
     return c
 
 

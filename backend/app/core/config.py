@@ -24,12 +24,23 @@ class Settings(BaseSettings):
     # ── 데이터베이스 ──────────────────────────────────────
     database_url: str = "postgresql+psycopg://nuni:nuni@localhost:5432/nuni"
 
-    # ── 관리자 인증 (초기 비공개 서비스) ─────────────────────
-    admin_username: str = "admin"
-    # `python -m app.cli hash-password` 로 생성한 값
-    admin_password_hash: SecretStr | None = None
+    # ── 로그인: 누니 ID(id.nuni.co.kr) 카카오 로그인 ─────────────
+    # 별도 관리자 아이디/비밀번호 로그인은 없다. 세션 쿠키 서명에 SECRET_KEY 를 쓴다.
     secret_key: SecretStr | None = None
-    admin_token_ttl_minutes: int = 720
+    session_ttl_days: int = 7
+    cookie_secure: bool = True          # HTTPS 운영에서는 반드시 true
+    public_origin: str = "http://localhost:3000"
+    nuni_id_issuer: str = "https://id.nuni.co.kr"
+    nuni_id_client_id: str = ""
+    nuni_id_client_secret: SecretStr | None = None
+    nuni_id_redirect_uri: str = ""      # 예: https://finance.nuni.co.kr/api/auth/nuni/callback
+    nuni_id_post_logout_uri: str = ""   # 예: https://finance.nuni.co.kr/
+    nuni_id_brand: str = "nuni"
+    nuni_id_idp_hint: str = "kakao"
+    # 관리자 권한: 검증된 이메일(ADMIN_EMAILS) 또는 누니 회원 ID(ADMIN_NUNI_SUBS). 쉼표 구분.
+    # 누니 ID 는 현재 id_token 에 이메일을 넣지 않으므로 실제 판별은 ADMIN_NUNI_SUBS 로 이뤄진다.
+    admin_emails: str = ""
+    admin_nuni_subs: str = ""
     cors_origins: str = "http://localhost:3000"
 
     # 관리자 화면에서 입력한 인증키를 DB 에 암호화 저장할 때 쓰는 Fernet 키

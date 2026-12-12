@@ -21,17 +21,13 @@
 cp .env.example .env
 ```
 
-`.env` 에 DB 비밀번호와 각 인증키를 입력한 뒤 관리자 비밀번호 해시와 SECRET_KEY 를 만든다.
-
-```bash
-docker compose run --rm --no-deps api python -m app.cli hash-password
-```
+`.env` 에 DB 비밀번호와 각 인증키, 누니 ID 클라이언트(`NUNI_ID_*`)와 관리자 목록(`ADMIN_NUNI_SUBS`/`ADMIN_EMAILS`)을 입력하고 SECRET_KEY 를 만든다. 로그인은 누니 ID(카카오)만 있고 아이디/비밀번호 로그인은 없다.
 
 ```bash
 docker compose run --rm --no-deps api python -m app.cli gen-secret
 ```
 
-출력값을 `.env` 의 `ADMIN_PASSWORD_HASH`, `SECRET_KEY` 에 넣고 기동한다.
+출력값을 `.env` 의 `SECRET_KEY` 에 넣고 기동한다.
 
 ```bash
 docker compose up -d --build

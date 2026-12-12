@@ -14,11 +14,10 @@ from sqlalchemy import select, text
 
 from app.api.deps import get_session_factory
 from app.core.config import get_settings
-from app.core.security import hash_password
 from app.db.models import CredentialAuditLog, ProviderAuthToken, ProviderCredential
 from app.services.credentials import effective_settings, set_credentials
 from app.services.provider_runtime import build_provider
-from tests.conftest import make_settings
+from tests.conftest import ADMIN_SUB, make_settings, session_cookie
 
 pytestmark = [pytest.mark.mock, pytest.mark.db]
 
@@ -27,8 +26,7 @@ PLAIN = "SCREEN-ENTERED-DART-KEY-0123456789"
 
 
 def _settings(tmp_path, **kw):
-    base = dict(admin_password_hash=SecretStr(hash_password("very-long-password")),
-                credential_encryption_key=SecretStr(ENC_KEY),
+    base = dict(credential_encryption_key=SecretStr(ENC_KEY),
                 dart_api_key=None, kis_app_key=None, kis_app_secret=None)
     base.update(kw)
     return make_settings(tmp_path, **base)
@@ -43,8 +41,7 @@ def client_factory(sf):
         app.dependency_overrides[get_settings] = lambda: settings
         app.dependency_overrides[get_session_factory] = lambda: sf
         c = TestClient(app)
-        tok = c.post("/api/auth/login", json={"username": "admin", "password": "very-long-password"}).json()
-        c.headers["Authorization"] = f"Bearer {tok['access_token']}"
+        c.headers.update(session_cookie(settings))
         return c
     return make
 
@@ -67,7 +64,7 @@ def test_put_encrypts_masks_and_audits(sf, tmp_path, client_factory):
         assert PLAIN not in dump
         assert Fernet(ENC_KEY.encode()).decrypt(dump.encode()).decode() == PLAIN
         audit = s.scalars(select(CredentialAuditLog)).all()
-        assert [(a.name, a.action, a.actor) for a in audit] == [("dart_api_key", "set", "admin")]
+        assert [(a.name, a.action, a.actor) for a in audit] == [("dart_api_key", "set", "nuni:" + ADMIN_SUB)]
         assert all(PLAIN not in str(a.__dict__) for a in audit)
 
     # 목록 응답에도 평문 없음

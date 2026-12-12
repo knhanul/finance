@@ -2,6 +2,13 @@
 
 ## [미발행] v0.4 진행 중
 
+### 변경 (로그인)
+- 관리자 아이디/비밀번호 로그인 제거(`POST /api/auth/login` 은 410, `hash-password` CLI 삭제). 로그인은 누니 ID(id.nuni.co.kr) 카카오 로그인만 사용
+- 흐름: `/api/auth/nuni/login` → 누니 ID(PKCE·state·nonce, idp_hint=kakao) → `/api/auth/nuni/callback` → id_token(RS256·JWKS) 검증 → 서명 세션 쿠키 `fin_session`(HttpOnly·Secure·SameSite=Lax, 7일) / `GET /api/auth/me` / `POST /api/auth/logout`(누니 ID 통합 로그아웃)
+- 관리자 권한: `ADMIN_EMAILS`(검증된 이메일) 또는 `ADMIN_NUNI_SUBS`(누니 회원 ID). 요청마다 판정, 비로그인 401 / 일반 회원 403. 쿠키 인증 쓰기 요청은 Origin 확인
+- 공개 화면 머리글에 카카오 로그인·로그인 상태, 관리자에게만 「관리자」 링크. 관리자 화면은 비로그인 시 카카오 로그인 안내, 일반 회원은 「관리자 권한이 없습니다」
+- 테스트 `test_auth.py`(Mock 누니 ID) 추가, 기존 관리자 API 테스트는 세션 쿠키로 전환
+
 ### 추가 (① 사업보고서)
 - OpenDART 사업보고서 수집 `dart.business_reports`: 공시검색(사업보고서·최종본) → 원본 ZIP 보관 → 제목 규칙으로 사업의 개요·주요 제품·원재료·매출·계약·연구개발·위험·기타·계열회사·타법인출자·신규 사업 언급 추출, 기업개황 갱신
 - 보관 원본 재추출 `dart.business_reports_reparse`(API 호출 없음), 파서 버전 `br-1`

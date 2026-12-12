@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { getToken, setToken } from "@/lib/api";
+import { usePathname } from "next/navigation";
+import { KakaoLoginButton } from "@/components/kakao-button";
+import { loginUrl, logout, useMe } from "@/lib/auth";
 
 const NAV = [
   { href: "/admin", label: "개요" },
@@ -22,15 +22,35 @@ const NAV = [
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const router = useRouter();
-  const [ready, setReady] = useState(false);
+  // 관리자 화면은 누니 ID(카카오)로 로그인했고 서버가 관리자로 판정한 경우에만 연다.
+  // (화면 가드는 편의일 뿐이고, 실제 차단은 서버 관리자 API 가 401/403 으로 한다.)
+  const me = useMe();
 
-  useEffect(() => {
-    if (!getToken()) router.replace("/login");
-    else setReady(true);
-  }, [router]);
+  if (!me) return <p className="px-6 py-24 text-center text-sm text-muted">로그인 상태 확인 중…</p>;
 
-  if (!ready) return null;
+  if (!me.logged_in) {
+    return (
+      <Gate title="관리자 로그인">
+        <p>관리자 화면은 카카오(누니 ID)로 로그인한 관리자만 볼 수 있습니다.</p>
+        <KakaoLoginButton href={loginUrl(pathname)} className="mt-6 w-full" />
+      </Gate>
+    );
+  }
+
+  if (!me.is_admin) {
+    return (
+      <Gate title="관리자 권한이 없습니다">
+        <p>{me.nickname}님 계정에는 관리자 권한이 없습니다.</p>
+        <p className="mt-2 text-xs">누니 회원 ID: <span className="font-mono">{me.sub}</span></p>
+        <div className="mt-6 flex gap-4 text-sm">
+          <Link href="/" className="text-accent hover:underline">첫 화면으로</Link>
+          <button type="button" className="text-muted hover:text-ink" onClick={() => void logout()}>
+            다른 계정으로 로그인
+          </button>
+        </div>
+      </Gate>
+    );
+  }
 
   return (
     <div className="flex min-h-full flex-1 flex-col md:flex-row">
@@ -39,7 +59,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           <Link href="/" className="font-serif text-lg font-semibold">
             이야기가 있는 금융
           </Link>
-          <p className="text-xs text-muted">관리자 · v0.3</p>
+          <p className="text-xs text-muted">관리자 · {me.nickname}님</p>
         </div>
         <nav className="flex gap-1 overflow-x-auto px-3 pb-3 md:flex-col md:overflow-visible">
           {NAV.map((n) => {
@@ -58,10 +78,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           })}
           <button
             className="whitespace-nowrap rounded px-3 py-2 text-left text-sm text-muted hover:text-ink md:mt-6"
-            onClick={() => {
-              setToken(null);
-              router.replace("/login");
-            }}
+            onClick={() => void logout()}
           >
             로그아웃
           </button>
@@ -69,5 +86,15 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       </aside>
       <main className="min-w-0 flex-1 px-5 py-8 md:px-10">{children}</main>
     </div>
+  );
+}
+
+function Gate({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <main className="mx-auto w-full max-w-sm px-6 py-24 text-sm leading-6 text-muted">
+      <p className="text-xs tracking-widest">NUNI FINANCE · ADMIN</p>
+      <h1 className="mt-2 font-serif text-2xl font-semibold text-ink">{title}</h1>
+      <div className="mt-4">{children}</div>
+    </main>
   );
 }

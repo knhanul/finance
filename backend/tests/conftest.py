@@ -16,6 +16,18 @@ from sqlalchemy.orm import sessionmaker
 
 from app.core.config import Settings
 
+# 테스트용 누니 회원 ID — ADMIN_SUB 는 관리자, USER_SUB 는 일반 회원
+ADMIN_SUB = "01a0dff1-0000-7000-8000-000000000001"
+USER_SUB = "01a0dff1-0000-7000-8000-000000000002"
+
+
+def session_cookie(settings: Settings, sub: str = ADMIN_SUB, email: str | None = None) -> dict:
+    """누니 ID 로그인을 마친 것과 같은 세션 쿠키 헤더(테스트 전용)."""
+    from app.core.session import SESSION_COOKIE, issue_session
+
+    return {"Cookie": f"{SESSION_COOKIE}={issue_session(settings, sub, '테스트', email)}"}
+
+
 TEST_DB = os.environ.get("TEST_DATABASE_URL", "postgresql+psycopg://nuni@localhost:55432/nuni_test")
 
 
@@ -32,6 +44,8 @@ def make_settings(tmp_path: Path | None = None, **kw) -> Settings:
         http_backoff_base_seconds=0.0,
         http_backoff_max_seconds=0.0,
         data_root=tmp_path or Path("/tmp/nuni-test-data"),
+        admin_nuni_subs=ADMIN_SUB,
+        admin_emails="knhanul@naver.com",
     )
     base.update(kw)
     return Settings(_env_file=None, **base)
