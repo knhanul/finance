@@ -149,6 +149,16 @@ erDiagram
 
 기업개황(`company.json`)은 `companies`(업종코드·대표자·설립일·결산월·홈페이지·법인등록번호)와 `companies.profile.dart` 에 반영한다.
 
+### 테마 (v0.4②, 마이그레이션 0006)
+
+| 테이블 | 설명 |
+|---|---|
+| `themes` | 계층형 테마(level 1 대·2 중·3 세부, parent_id), 상태(active·candidate·historical·merged), 키워드·다른 이름, 출처(seed·admin·ai·discovery), 병합 대상, 생애주기(④에서 계산) |
+| `theme_relationships` | 유사(similar)·연관(related) 테마. (작은 id, 큰 id) 한 번만 |
+| `theme_stocks` | 테마–종목 연결: 관계 유형(direct·indirect·new_business·market_expectation·unverified), 관련성 점수(0~100, 비우면 미평가), 이유, 최초 연결일, 마지막 검증일, 유효 기간, 상태(해제해도 삭제하지 않음) |
+| `theme_membership_history` | 구성 변경 이력(연결·수정·검증·해제·병합/분리 이동), 전/후 값·사유·작업자 |
+| `theme_evidence` | 연결 근거(사업보고서·공시·뉴스·관리자 메모). 사업보고서 근거는 저장된 원문에 있는 문장만, 접수번호·항목·원문 링크 기록 |
+
 ### 계획 (요구사항 8.3 기준, 구현 단계)
 
 | 그룹 | 테이블 | 단계 |
@@ -157,7 +167,7 @@ erDiagram
 | 기업 | `industry_classifications`, `listing_history`, `corporate_actions` | v0.2–v0.5 |
 | 공시·재무 | `disclosures`, `disclosure_documents`, `disclosure_revisions`, `financial_statements`, `financial_metrics`, `dividends`, `shareholder_history`, `company_relationships` | v0.4–v0.5 |
 | 거시 | `economic_calendar`, `exchange_rates`, `interest_rates`(카탈로그 뷰로 대체 검토) | v0.2 |
-| 테마·분석 | `themes`, `theme_relationships`, `theme_stocks`, `theme_membership_history`, `theme_evidence`, `theme_candidates`, `theme_scores`, `theme_lifecycle_history`, `hidden_stock_scores`, `market_snapshots`, `backtest_results` | v0.3–v0.5 |
+| 테마·분석 | `theme_candidates`, `theme_scores`, `theme_lifecycle_history`, `hidden_stock_scores`, `market_snapshots`, `backtest_results` | v0.3–v0.5 |
 | 사용자 | `users`, `watchlists` | v0.7 (v0.1은 단일 관리자 계정을 .env 로 관리) |
 
 ## 3. 설계 결정

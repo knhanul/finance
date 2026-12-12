@@ -807,3 +807,105 @@ class BusinessReportSection(Base):
     text: Mapped[str] = mapped_column(Text)
     char_count: Mapped[int] = mapped_column(Integer)
     truncated: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+# ════════════════════════════════════════════════════════════
+# v0.4 테마
+# ════════════════════════════════════════════════════════════
+
+
+class Theme(Base):
+    """계층형 테마(대·중·세부). 병합·과거 테마도 지우지 않고 상태로 남긴다."""
+
+    __tablename__ = "themes"
+    __table_args__ = (UniqueConstraint("slug"), Index("ix_themes_parent", "parent_id"))
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    slug: Mapped[str] = mapped_column(String(80))
+    name: Mapped[str] = mapped_column(String(100))
+    level: Mapped[int] = mapped_column(Integer)  # 1 대분류 | 2 중분류 | 3 세부
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("themes.id", ondelete="SET NULL"))
+    # active | candidate(신규 발견, 검토 전) | historical(과거 테마) | merged
+    status: Mapped[str] = mapped_column(String(16), default="active")
+    lifecycle_state: Mapped[str | None] = mapped_column(String(24))  # v0.4 ④에서 계산
+    description: Mapped[str | None] = mapped_column(Text)
+    keywords: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    aliases: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    origin: Mapped[str] = mapped_column(String(16), default="admin")  # seed | admin | ai | discovery
+    merged_into_id: Mapped[int | None] = mapped_column(ForeignKey("themes.id", ondelete="SET NULL"))
+    created_by: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())
+
+
+class ThemeRelationship(Base):
+    """유사·연관 테마. (작은 id, 큰 id) 순서로 한 번만 저장한다."""
+
+    __tablename__ = "theme_relationships"
+    __table_args__ = (UniqueConstraint("theme_a_id", "theme_b_id", "relation_type"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    theme_a_id: Mapped[int] = mapped_column(ForeignKey("themes.id", ondelete="CASCADE"))
+    theme_b_id: Mapped[int] = mapped_column(ForeignKey("themes.id", ondelete="CASCADE"))
+    relation_type: Mapped[str] = mapped_column(String(16))  # similar | related
+    note: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ThemeStock(Base):
+    """테마–종목 연결. 해제해도 지우지 않고 status='removed' 로 남긴다."""
+
+    __tablename__ = "theme_stocks"
+    __table_args__ = (Index("ix_theme_stocks_stock", "stock_id"),)
+
+    theme_id: Mapped[int] = mapped_column(ForeignKey("themes.id", ondelete="CASCADE"), primary_key=True)
+    stock_id: Mapped[int] = mapped_column(ForeignKey("stocks.id", ondelete="CASCADE"), primary_key=True)
+    # direct | indirect | new_business | market_expectation | unverified
+    relation_type: Mapped[str] = mapped_column(String(24))
+    relevance_score: Mapped[int | None] = mapped_column(Integer)  # 0~100, 근거 없이 임의로 채우지 않음
+    rationale: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), default="active")  # active | removed
+    origin: Mapped[str] = mapped_column(String(16), default="admin")  # admin | ai | rule
+    first_linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    valid_until: Mapped[date | None] = mapped_column(Date)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())
+
+
+class ThemeMembershipHistory(Base):
+    """테마 구성 변경 이력(추가·수정·해제·병합 이동·분리 이동)."""
+
+    __tablename__ = "theme_membership_history"
+    __table_args__ = (Index("ix_theme_history_theme", "theme_id", "created_at"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    theme_id: Mapped[int] = mapped_column(ForeignKey("themes.id", ondelete="CASCADE"))
+    stock_id: Mapped[int | None] = mapped_column(ForeignKey("stocks.id", ondelete="SET NULL"))
+    action: Mapped[str] = mapped_column(String(24))  # added | updated | removed | merged_in | merged_out | split_*
+    before: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    after: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    reason: Mapped[str | None] = mapped_column(Text)
+    actor: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ThemeEvidence(Base):
+    """연결 근거. 사업보고서 발췌는 저장된 원문에 실제로 있는 문장만 허용한다."""
+
+    __tablename__ = "theme_evidence"
+    __table_args__ = (Index("ix_theme_evidence_link", "theme_id", "stock_id"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    theme_id: Mapped[int] = mapped_column(ForeignKey("themes.id", ondelete="CASCADE"))
+    stock_id: Mapped[int | None] = mapped_column(ForeignKey("stocks.id", ondelete="CASCADE"))
+    # business_report | disclosure | news | admin_note | ai
+    source_type: Mapped[str] = mapped_column(String(24))
+    source_ref: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    excerpt: Mapped[str] = mapped_column(Text)
+    url: Mapped[str | None] = mapped_column(Text)
+    source_date: Mapped[date | None] = mapped_column(Date)
+    created_by: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
