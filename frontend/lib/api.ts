@@ -1,6 +1,7 @@
 "use client";
 
-const TOKEN_KEY = "nuni_admin_token";
+// 관리자 API 호출 도우미.
+// 로그인은 누니 ID(카카오) 세션 쿠키(HttpOnly)로 유지되므로 브라우저에 토큰을 보관하지 않는다.
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -8,27 +9,14 @@ export class ApiError extends Error {
   }
 }
 
-export function getToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return window.sessionStorage.getItem(TOKEN_KEY);
-}
-
-export function setToken(token: string | null) {
-  if (token) window.sessionStorage.setItem(TOKEN_KEY, token);
-  else window.sessionStorage.removeItem(TOKEN_KEY);
-}
-
 export async function api<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
-  const token = getToken();
-  if (token) headers.set("Authorization", `Bearer ${token}`);
   if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
-  const res = await fetch(path, { ...init, headers, cache: "no-store" });
-  if (res.status === 401 && !path.startsWith("/api/auth/login")) {
-    setToken(null);
-    if (typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
-      window.location.href = "/login";
-    }
+  const res = await fetch(path, { ...init, headers, cache: "no-store", credentials: "same-origin" });
+  if (res.status === 401 && typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
+    // 세션이 끝났으면 카카오 로그인 안내 화면으로 보낸다(로그인 후 지금 화면으로 돌아옴).
+    const next = window.location.pathname + window.location.search;
+    window.location.href = `/login?next=${encodeURIComponent(next)}`;
   }
   if (!res.ok) {
     let msg = res.statusText;

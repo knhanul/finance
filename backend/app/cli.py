@@ -1,6 +1,5 @@
 """운영 CLI.
 
-  python -m app.cli hash-password            관리자 비밀번호 해시 생성
   python -m app.cli gen-secret               SECRET_KEY 생성
   python -m app.cli gen-encryption-key       CREDENTIAL_ENCRYPTION_KEY 생성(화면 입력 키 암호화)
   python -m app.cli seed                     기준 데이터(제공처·권한·지표 카탈로그) 등록
@@ -14,19 +13,16 @@
 from __future__ import annotations
 
 import argparse
-import getpass
 import json
 import secrets
-import sys
 
 from app.core.config import get_settings
-from app.core.security import configure_logging, hash_password
+from app.core.security import configure_logging
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="nuni")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("hash-password")
     sub.add_parser("gen-secret")
     sub.add_parser("gen-encryption-key")
     sub.add_parser("seed")
@@ -44,16 +40,6 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("scheduler")
     args = ap.parse_args(argv)
 
-    if args.cmd == "hash-password":
-        pw = getpass.getpass("관리자 비밀번호: ")
-        if len(pw) < 12:
-            print("12자 이상을 권장합니다.", file=sys.stderr)
-            return 1
-        if pw != getpass.getpass("다시 입력: "):
-            print("일치하지 않습니다.", file=sys.stderr)
-            return 1
-        print(hash_password(pw))
-        return 0
     if args.cmd == "gen-secret":
         print(secrets.token_urlsafe(48))
         return 0

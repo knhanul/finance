@@ -19,11 +19,10 @@
 
 ## 3. 관리자 인증
 
-- 단일 관리자 계정: `ADMIN_USERNAME` + `ADMIN_PASSWORD_HASH`(PBKDF2-SHA256 390,000회, `python -m app.cli hash-password`로 생성)
-- 로그인 시 HMAC-SHA256 서명 토큰 발급(`SECRET_KEY`, 기본 12시간). 브라우저 `sessionStorage` 보관
-- 로그인 실패 IP당 5분 5회 제한(프로세스 메모리 기준 — 다중 인스턴스 시 Redis/DB 로 이전 필요)
-- `SECRET_KEY`·`ADMIN_PASSWORD_HASH` 미설정 시 관리자 기능 자체가 비활성(503)
-- 해시 형식은 `pbkdf2_sha256:<iter>:<salt>:<hash>` — `$` 를 쓰지 않는다(Compose/셸 변수 치환 방지)
+- 로그인은 누니 ID(id.nuni.co.kr) 카카오 로그인만 사용(OIDC Authorization Code + PKCE, id_token RS256·JWKS 검증). 아이디/비밀번호 로그인 없음(`POST /api/auth/login` 410)
+- 관리자: `ADMIN_NUNI_SUBS`(누니 회원 ID) 또는 `ADMIN_EMAILS`(검증된 이메일 — 누니 ID 는 현재 이메일을 보내지 않음). 요청마다 판정, 비로그인 401 / 일반 회원 403
+- 세션: SECRET_KEY 서명 쿠키 `fin_session`(HttpOnly·Secure·SameSite=Lax, 7일). 쿠키 인증 쓰기 요청은 Origin 확인
+- `SECRET_KEY` 미설정 시 관리자 기능 비활성(503), `NUNI_ID_*` 미설정 시 로그인 비활성
 
 ## 4. 네트워크
 

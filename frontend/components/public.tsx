@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { AuthMenu } from "@/components/auth-menu";
 import { num } from "@/lib/public";
 
 const NAV = [
@@ -20,6 +21,8 @@ export function PublicShell({ active, children }: { active: string; children: Re
             <span className="block text-[11px] tracking-[0.2em] text-muted">NUNI FINANCE</span>
             <span className="font-serif text-2xl font-semibold">이야기가 있는 금융</span>
           </Link>
+          <div className="flex flex-col items-end gap-2">
+          <AuthMenu />
           <nav className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
             {NAV.map((n) => (
               <Link
@@ -31,6 +34,7 @@ export function PublicShell({ active, children }: { active: string; children: Re
               </Link>
             ))}
           </nav>
+          </div>
         </div>
       </header>
       <main className="mx-auto w-full max-w-5xl flex-1 px-5 py-8">{children}</main>
