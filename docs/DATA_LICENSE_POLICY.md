@@ -21,7 +21,7 @@
 
 ## 3. 등록된 데이터셋 (seed)
 
-`kis/domestic_quotes`, `kis/master_file`, `public_data/stock_price_info`, `public_data/krx_listed_info`, `dart/corp_code`, `dart/company`, `dart/disclosure_list`, `ecos/statistics`, `kis/investor_flows`(v0.3), `dart/document`(v0.4, 사업보고서 원본·추출 내용) — 전부 `unverified` 로 시작한다.
+`kis/domestic_quotes`, `kis/master_file`, `public_data/stock_price_info`, `public_data/krx_listed_info`, `dart/corp_code`, `dart/company`, `dart/disclosure_list`, `ecos/statistics`, `kis/investor_flows`(v0.3), `dart/document`(v0.4, 사업보고서 원본·추출 내용), `dart/financial_statements`(v0.5, 정기보고서 재무정보) — 전부 `unverified` 로 시작한다.
 
 ### v0.2 기능별 사용 데이터셋
 
@@ -33,6 +33,9 @@
 | 사업보고서 추출 항목 | `dart/document` (v0.4 추가). `ai_transfer` 가 허용돼야 AI 테마 분류 작업이 생성되고(테마 후보 조사·테마 해설에는 선택적으로 포함), `public_web` 이 허용돼야 공개 테마 화면에 사업보고서 발췌·연결 이유를 표시한다 |
 | 테마 온도 | 계산에 쓴 데이터셋(시세, 필요 시 지수·수급)을 행마다 기록. 공개·AI 전달 시 그 데이터셋 모두의 권한을 확인한다. 테마 구성(이름·종목)은 관리자가 정리한 정보라 권한이 없어도 공개하되 시세 파생값은 숨긴다 |
 | 주도주 점수·순위 | 계산에 쓴 모든 데이터셋(시세·지수·수급). 공개·AI 전달 모두 **전부 허용**이어야 함(파생값이므로) |
+| 재무(기업 상세·실적 지표) | `dart/financial_statements` (v0.5). PER·PBR 은 시가총액을 쓰므로 시세 공개 권한도 필요(없으면 그 두 값만 숨김) |
+| 숨은 상승주 탐색·백테스트 | 탐색에 쓴 모든 데이터셋(시세·지수·수급·재무). 공개·AI 전달 모두 **전부 허용**이어야 함 |
+| 기업 상세 | 섹션별: 기업개황 `dart/company`, 주가 `public_data/stock_price_info`, 재무 `dart/financial_statements`, 사업보고서 발췌 `dart/document`, 탐색·주도주는 계산 데이터셋 |
 | 거시 지표 | `ecos/statistics` |
 
 공개 홈·시장·거시 화면과 AI 작업은 위 데이터셋의 `public_web`/`ai_transfer` 를 각각 `allowed`(또는 `conditional`)로 바꾸기 전까지 “권한 확인 전” 안내만 표시한다.

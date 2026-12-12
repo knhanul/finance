@@ -19,6 +19,7 @@ from app.ai.licenses import LicenseBlockedError, blocked
 from app.db.models import EconomicIndicatorCatalog, EconomicIndicatorValue, LeaderRun, MarketSummary
 from app.services import leaders as leader_svc
 from app.services.business_reports import DS_DOCUMENT
+from app.services.financials import DS_FINANCIALS
 from app.services.flows import DS_FLOWS
 from app.services.market import DS_INDEX, DS_MACRO, DS_PRICES, STATE_LABELS
 
@@ -29,6 +30,7 @@ DATASET_TITLES = {
     DS_MACRO: "한국은행 ECOS 통계",
     DS_FLOWS: "한국투자증권 Open API 투자자별 매매동향",
     DS_DOCUMENT: "금융감독원 OpenDART 사업보고서",
+    DS_FINANCIALS: "금융감독원 OpenDART 정기보고서 재무정보",
 }
 
 
@@ -89,7 +91,7 @@ def _gate(session: Session, required: list[str], optional: list[str]) -> tuple[l
 
 
 def _sources(d: date, datasets: list[str]) -> list[dict[str, str]]:
-    return [{"id": f"s{i + 1}", "type": "provider", "ref": f"{ds}/{d.isoformat()}", "title": DATASET_TITLES[ds]}
+    return [{"id": f"s{i + 1}", "type": "provider", "ref": f"{ds}/{d.isoformat()}", "title": DATASET_TITLES.get(ds, ds)}
             for i, ds in enumerate(datasets)]
 
 
@@ -348,6 +350,48 @@ def build_theme_analysis(session: Session, d: date) -> Built:
     return Built(req, datasets, excluded)
 
 
+def build_hidden_growth(session: Session, d: date) -> Built:
+    """숨은 상승주 탐색 결과(신규 발견·유형별 상위·조건 근거) → 해설. 투자 추천이 아님."""
+    from app.db.models import HiddenScan
+    from app.services import hidden as hs
+
+    scan = session.get(HiddenScan, d)
+    if scan is None:
+        raise LookupError(f"{d} 숨은 상승주 탐색 결과가 없습니다(analysis.hidden 먼저 실행)")
+    # 유형·점수는 탐색에 쓴 모든 데이터셋에서 파생되므로 모두 필수
+    datasets, excluded = _gate(session, list(scan.datasets), [])
+    keep_m = ("ret_60", "excess_60", "up_ratio_60", "trend_r2_60", "mdd_60", "avg_tv_20", "tv_pct", "high_pct_240",
+              "flow_20_pct", "fin_q_op_yoy", "leader_rank_20")
+
+    def strip(it: dict[str, Any]) -> dict[str, Any]:
+        return {"code": it["code"], "name": it["name"], "market": it["market"], "score": it["score"],
+                "coverage_pct": it["coverage_pct"], "types": it["types"], "new_types": it["new_types"],
+                "reasons": it["reasons"], "metrics": {k: it["metrics"].get(k) for k in keep_m
+                                                      if it["metrics"].get(k) is not None}}
+
+    new_items, top = [], {}
+    for t in hs.TYPE_LABELS:
+        res = hs.results(session, d, type_=t, limit=200)
+        fresh = [strip(i) for i in res["items"] if t in i["new_types"]]
+        new_items.extend(x for x in fresh[:5] if x["code"] not in {y["code"] for y in new_items})
+        if res["items"]:
+            top[t] = [strip(i) for i in res["items"][:5]]
+    req = _base("hidden-growth", d, datasets, excluded)
+    req["subject"] = {"universe": scan.universe, "prev_scan_date": (scan.meta or {}).get("prev_date"),
+                      "type_labels": hs.TYPE_LABELS}
+    req["metrics"] = {
+        "counts": scan.counts, "new_counts": (scan.meta or {}).get("new", {}),
+        "new_discoveries": new_items[:15], "top_by_type": top,
+        "metric_labels": {k: hs.METRICS[k]["label"] for k in keep_m},
+        "score_note": ("점수는 시장 대비 초과수익·추세 안정성·상승일 비율·낙폭·변동성·수급의 백분위를 "
+                       "가중 평균한 0~100 값. 확보되지 않은 지표(뉴스·관심도)는 제외하고 재정규화함(coverage_pct). "
+                       "조건 충족은 과거 가격·거래 통계일 뿐 앞으로의 상승을 뜻하지 않음. 투자 추천이 아님."),
+    }
+    if not new_items and not top:
+        raise LookupError("해설할 탐색 결과가 없습니다")
+    return Built(req, datasets, excluded)
+
+
 SUBJECT_TYPES = {"theme-classification", "theme-discovery"}
 BUILDERS: dict[str, Callable[..., Built]] = {
     "market-summary": build_market_summary,
@@ -357,6 +401,7 @@ BUILDERS: dict[str, Callable[..., Built]] = {
     "theme-analysis": build_theme_analysis,
     "theme-classification": build_theme_classification,
     "theme-discovery": build_theme_discovery,
+    "hidden-growth": build_hidden_growth,
 }
 JOB_TYPE_LABELS = {
     "market-summary": "시장 종합 해설",
@@ -366,4 +411,5 @@ JOB_TYPE_LABELS = {
     "theme-analysis": "테마 흐름 해설",
     "theme-classification": "기업별 테마 분류",
     "theme-discovery": "신규 테마 조사",
+    "hidden-growth": "숨은 상승주 해설",
 }

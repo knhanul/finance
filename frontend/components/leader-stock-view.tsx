@@ -66,7 +66,7 @@ export function LeaderStockView() {
         <div className="mt-3 space-y-10">
           <header>
             <h1 className="font-serif text-3xl font-semibold">{ok.name} <span className="text-base font-normal text-muted">{ok.code} · {ok.market === "KOSPI" ? "코스피" : "코스닥"}</span></h1>
-            <p className="mt-1 text-sm text-muted">{ok.trade_date} 기준 주도주 점수의 세부 구성입니다. 투자 추천이 아닙니다.</p>
+            <p className="mt-1 text-sm text-muted">{ok.trade_date} 기준 주도주 점수의 세부 구성입니다. 투자 추천이 아닙니다. <Link href={`/stocks/${ok.code}`} className="underline hover:text-ink">기업 이야기 →</Link></p>
           </header>
 
           <section>

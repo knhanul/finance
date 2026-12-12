@@ -8,6 +8,7 @@ const NAV = [
   { href: "/market", label: "시장의 흐름" },
   { href: "/leaders", label: "시장 주도주" },
   { href: "/themes", label: "테마" },
+  { href: "/hidden", label: "숨은 상승주" },
   { href: "/flows", label: "돈의 흐름" },
   { href: "/macro", label: "경제 이야기" },
   { href: "/stories", label: "지난 이야기" },

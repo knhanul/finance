@@ -10,6 +10,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -24,7 +25,10 @@ from app.db.models import (
     MarketIndexDaily,
     MarketSummary,
 )
+from app.services import backtest as backtest_svc
+from app.services import company as company_svc
 from app.services import flows as flow_svc
+from app.services import hidden as hidden_svc
 from app.services import leaders as leader_svc
 from app.services import theme_scores as theme_svc
 from app.services.business_reports import DS_DOCUMENT
@@ -282,4 +286,80 @@ def theme_public(slug: str, db: Session = Depends(get_db)) -> dict:
     out["blocked"] = False
     out["labels"] = theme_svc.labels()
     out["stories"] = [] if hidden else [_story_public(s) for s in _visible_stories(db, "theme-analysis", 2)]
+    return out
+
+
+# ── 숨은 상승주·기업 상세(v0.5) ─────────────────────────────────
+class HiddenSearch(BaseModel):
+    type: str | None = None
+    conditions: dict[str, Any] = Field(default_factory=dict)
+    sort: str = "score"
+    limit: int = Field(50, ge=1, le=200)
+
+
+def _hidden_public(db: Session, *, type_: str | None, conditions: dict[str, Any] | None, sort: str,
+                   limit: int) -> dict:
+    from app.db.models import HiddenScan
+
+    d = hidden_svc.latest_scan_date(db)
+    if d is None:
+        return {"blocked": False, "available": False, "labels": hidden_svc.labels()}
+    scan = db.get(HiddenScan, d)
+    # 점수·유형은 탐색에 쓴 모든 데이터셋(시세·지수·수급·재무)에서 파생되므로 하나라도 권한이 없으면 공개하지 않는다
+    hidden = blocked(db, list(scan.datasets) if scan else [DS_PRICES], "public_web")
+    if hidden:
+        return _blocked(hidden)
+    try:
+        out = hidden_svc.results(db, d, type_=type_, conditions=conditions, sort=sort, limit=limit)
+    except (ValueError, PermissionError) as e:
+        raise HTTPException(400, str(e)) from e
+    bt = backtest_svc.latest_hidden_summaries(db)
+    out |= {"blocked": False, "available": True, "labels": hidden_svc.labels(),
+            "default_conditions": hidden_svc.validate_params(scan.params)["types"] if scan else {},
+            "backtests": {t: v for t, v in bt.items() if not blocked(db, v["datasets"], "public_web")},
+            "stories": [_story_public(s) for s in _visible_stories(db, "hidden-growth", 3)]}
+    return out
+
+
+@router.get("/hidden")
+def hidden_public(type: str | None = None, sort: str = "score", limit: int = Query(50, ge=1, le=200),
+                  db: Session = Depends(get_db)) -> dict:
+    return _hidden_public(db, type_=type, conditions=None, sort=sort, limit=limit)
+
+
+@router.post("/hidden/search")
+def hidden_search_public(body: HiddenSearch, db: Session = Depends(get_db)) -> dict:
+    """사용자 검색 조건(저장된 지표 대상, 읽기 전용). 조건은 서버에 저장하지 않는다."""
+    if len(body.conditions) > 20:
+        raise HTTPException(400, "조건은 20개까지 지정할 수 있습니다")
+    return _hidden_public(db, type_=body.type, conditions=body.conditions, sort=body.sort, limit=body.limit)
+
+
+@router.get("/stocks/{code}")
+def stock_public(code: str, db: Session = Depends(get_db)) -> dict:
+    """기업 이야기: 섹션마다 계산에 쓴 데이터셋의 공개 권한을 따로 확인한다."""
+    if not code.isalnum() or len(code) > 9:
+        raise HTTPException(404, "종목이 없습니다")
+    out = company_svc.company_detail(db, code)
+    if out is None:
+        raise HTTPException(404, "종목이 없습니다")
+    hidden_sections: dict[str, list[str]] = {}
+    for key in ("company", "price", "financials", "leader", "hidden", "report"):
+        sec = out.get(key)
+        if not sec:
+            continue
+        b = blocked(db, sec.get("datasets") or [], "public_web")
+        if key == "financials" and b == [DS_PRICES]:
+            # 시가총액 기반 지표(PER·PBR)만 빼고 재무는 공개
+            for k in ("market_cap", "per", "pbr"):
+                (sec.get("metrics") or {}).pop(k, None)
+            sec["datasets"] = [ds for ds in sec["datasets"] if ds != DS_PRICES]
+            b = []
+        if b:
+            out[key] = None
+            hidden_sections[key] = b
+    out["hidden_sections"] = hidden_sections
+    out["labels"] = {"hidden_types": hidden_svc.TYPE_LABELS, "hidden_metrics": hidden_svc.METRICS,
+                     "leader": leader_svc.LABELS}
+    out["blocked"] = False
     return out

@@ -295,7 +295,7 @@ REGISTRY: dict[str, JobSpec] = {s.job_type: s for s in [
     JobSpec("analysis.market_summary", None, "시장 종합 분석 계산", run_market_summary,
             '{"trade_date": "YYYY-MM-DD"} (생략 시 최신 시세일)'),
     JobSpec("ai.enqueue", None, "AI 해설 작업 생성(권한 확인 후)", run_ai_enqueue,
-            '{"job_type": "daily-story|market-summary|macro-analysis|market-leaders|theme-analysis", '
+            '{"job_type": "daily-story|market-summary|macro-analysis|market-leaders|theme-analysis|hidden-growth", '
             '"trade_date": "...", "force": false}'),
     JobSpec("kis.market_flows", "kis", "시장별 투자자 매매동향(KIS, 코스피·코스닥)", run_kis_market_flows,
             '{"base_date": "YYYY-MM-DD"} (생략 시 오늘)'),

@@ -173,15 +173,24 @@ erDiagram
 | `theme_scores` | 테마별 일별 온도. PK (theme_id, trade_date). 기간·알고리즘 버전·점수·확보율·순위·지표 백분위·적용 가중치·원지표(평균 수익률·거래대금 비율·상승 비율·구성 종목 최대 50개)·구성 종목 수·생애주기·사용 데이터셋 |
 | `theme_lifecycle_history` | 생애주기 변화(이전→이후 상태, 점수, 상세). 유니크 (theme_id, trade_date) |
 
+### 재무·숨은 상승주·백테스트 (v0.5, 마이그레이션 0009–0011)
+
+| 테이블 | 설명 |
+|---|---|
+| `financial_statements` | 정기보고서 재무(0009). 기업·사업연도·보고서 코드(분기)·연결/별도·접수번호·**접수일(사용 가능 시점)**·기간 말·통화·표준 계정 JSON(`{key:{name,amount,cum,prev,sj}}`)·출처. 유니크 (company_id, bsns_year, reprt_code, fs_div, rcept_no) — 정정 보고서는 새 행. 지표(`financial_metrics`)는 저장하지 않고 조회 시점 기준으로 계산 |
+| `hidden_scans` | 숨은 상승주 탐색 실행(0010). PK trade_date. 알고리즘 버전·파라미터·대상 수·제외 수·유형별 수·사용 데이터셋·신규 발견 수 |
+| `hidden_stock_scores` | 종목별 탐색 결과(0010). PK (trade_date, stock_id). 점수·확보율·지표·유형·신규 유형·유형별 사유 |
+| `backtest_results` | 백테스트(0011). 종류·파라미터·요약(기간별 통계)·종목별 결과·주의 사항·사용 버전·데이터셋·실행자 |
+
 ### 계획 (요구사항 8.3 기준, 구현 단계)
 
 | 그룹 | 테이블 | 단계 |
 |---|---|---|
 | 시세·수급 | `stock_prices_minute`, `stock_price_snapshots`, `sector_indices`, `program_trading`, `short_selling` | 이후(장중 수집과 함께) |
 | 기업 | `industry_classifications`, `listing_history`, `corporate_actions` | v0.2–v0.5 |
-| 공시·재무 | `disclosures`, `disclosure_documents`, `disclosure_revisions`, `financial_statements`, `financial_metrics`, `dividends`, `shareholder_history`, `company_relationships` | v0.4–v0.5 |
+| 공시·재무 | `disclosures`, `disclosure_documents`, `disclosure_revisions`, `dividends`, `shareholder_history`, `company_relationships` | v0.4–v0.5 |
 | 거시 | `economic_calendar`, `exchange_rates`, `interest_rates`(카탈로그 뷰로 대체 검토) | v0.2 |
-| 테마·분석 | `hidden_stock_scores`, `market_snapshots`, `backtest_results` | v0.3–v0.5 |
+| 테마·분석 | `market_snapshots` | v0.6 |
 | 사용자 | `users`, `watchlists` | v0.7 (v0.1은 단일 관리자 계정을 .env 로 관리) |
 
 ## 3. 설계 결정
@@ -189,5 +198,5 @@ erDiagram
 1. **ISIN 을 종목 불변키로 사용.** 단축코드는 재사용·변경될 수 있으므로 이력으로 관리한다.
 2. **상장폐지 자동 처리 금지.** 공공데이터 목록에서 사라진 종목은 `flags.missing_from_public_data` 로 표시만 하고, 관리자 확인(또는 v0.2의 상장폐지 데이터 연동) 후 `delisted` 로 바꾼다. 생존자 편향 방지를 위해 행은 삭제하지 않는다.
 3. **제공처별 시세 병존.** `(stock_id, trade_date, provider_code, adjusted)` PK. 서비스 화면은 우선순위(public_data → kis)로 선택한다.
-4. **시점 재현(point-in-time).** 경제지표 값 변경은 revisions 로, 종목 속성 변경은 history 로 남긴다. 재무 데이터(v0.5)는 `rcept_dt`(공시 접수일)를 사용 가능 시점으로 저장할 예정이다.
+4. **시점 재현(point-in-time).** 경제지표 값 변경은 revisions 로, 종목 속성 변경은 history 로 남긴다. 재무 데이터(v0.5)는 공시 접수일(`rcept_date`)을 사용 가능 시점으로 저장하고, 탐색·백테스트는 기준일 이전 접수분만 쓴다.
 5. **단위.** 가격 원, 거래량 주, 거래대금·시가총액 원, 등락률 %. 제공처 단위가 다르면 정규화 단계에서 변환한다.

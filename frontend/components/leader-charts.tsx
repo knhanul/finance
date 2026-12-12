@@ -128,10 +128,13 @@ export function ScoreBars({ components, labels, weights }: {
 }
 
 /** 순매수(+)/순매도(−) 막대. 한국 시장 관례대로 매수 빨강·매도 파랑, 기준선 0. 단일 계열. */
-export function NetBars({ title, points, format }: {
+export function NetBars({ title, points, format, posLabel = "▲ 순매수", negLabel = "▼ 순매도", xLabel = (x) => x.slice(5) }: {
   title: string;
   points: { x: string; y: number }[];
   format: (v: number) => string;
+  posLabel?: string;
+  negLabel?: string;
+  xLabel?: (x: string) => string;
 }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
@@ -150,7 +153,7 @@ export function NetBars({ title, points, format }: {
       <figcaption className="mb-1 text-xs font-medium text-muted">{title}</figcaption>
       <div ref={ref} className="relative w-full" onPointerLeave={() => setHover(null)}>
         {width > 0 && (
-          <svg width={W} height={H} role="img" aria-label={`${title}: 최근 ${points.length}일, 마지막 ${format(points[points.length - 1].y)}`}>
+          <svg width={W} height={H} role="img" aria-label={`${title}: ${points.length}개, 마지막 ${format(points[points.length - 1].y)}`}>
             <line x1={m.left} x2={W - m.right} y1={zero} y2={zero} stroke="#6b6a65" strokeWidth={1} />
             {points.map((p, i) => {
               const hgt = (Math.abs(p.y) / maxAbs) * (ih / 2);
@@ -164,14 +167,14 @@ export function NetBars({ title, points, format }: {
                 </g>
               );
             })}
-            <text x={m.left} y={H - 4} fontSize={10} fill="#6b6a65">{points[0].x.slice(5)}</text>
-            <text x={W - m.right} y={H - 4} fontSize={10} fill="#6b6a65" textAnchor="end">{points[points.length - 1].x.slice(5)}</text>
+            <text x={m.left} y={H - 4} fontSize={10} fill="#6b6a65">{xLabel(points[0].x)}</text>
+            <text x={W - m.right} y={H - 4} fontSize={10} fill="#6b6a65" textAnchor="end">{xLabel(points[points.length - 1].x)}</text>
           </svg>
         )}
         {h && hover != null && (
           <div className="pointer-events-none absolute top-0 rounded border border-line bg-white px-2 py-1 text-xs shadow-sm"
             style={{ left: Math.min(Math.max(m.left + hover * slot - 50, 0), W - 130) }} role="status">
-            <div className="font-semibold">{h.y >= 0 ? "▲ 순매수" : "▼ 순매도"} {format(Math.abs(h.y))}</div>
+            <div className="font-semibold">{h.y >= 0 ? posLabel : negLabel} {format(Math.abs(h.y))}</div>
             <div className="text-muted">{h.x}</div>
           </div>
         )}

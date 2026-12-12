@@ -43,7 +43,7 @@
 | 기업개황 | OpenDART `company.json` | 공공데이터 기업기본정보 | ✅ 저장 v0.4①(companies, Mock 테스트) |
 | 사업보고서 원본 | OpenDART `list.json`(A001, 최종본) + `document.xml` | — | ✅ 수집·항목 추출 v0.4①(Mock 테스트, 실제 원본 구조 미확인) |
 | 공시 목록 | OpenDART `list.json` | KIS 시황/공시 제목 FHKST01011800 | Provider ✅ / 저장 v0.4 |
-| 재무제표 | OpenDART `fnlttSinglAcnt(All)`, XBRL | 공공데이터 기업 재무정보 | v0.5 |
+| 재무제표 | OpenDART `fnlttMultiAcnt`(주요계정, 100사 묶음 — 구현) · `fnlttSinglAcntAll`(전체 — 메서드 구현, 현금흐름 보조), XBRL 미사용 | 공공데이터 기업 재무정보 | v0.5 구현(실호출 미확인) |
 | 금리·환율·물가·통화·심리 | ECOS `StatisticSearch` | — | Provider ✅, 카탈로그 12개(코드 검증 전) |
 
 ## 3. 이용 권한 (확인 필요 — 기본 차단)

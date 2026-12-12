@@ -233,3 +233,59 @@ export type ThemeDetail = {
 export const RELATION_LABELS: Record<string, string> = {
   direct: "직접 사업", indirect: "간접 사업", new_business: "신규 사업 추진", market_expectation: "시장 기대", unverified: "검증 전",
 };
+
+// ── 숨은 상승주·기업 상세(v0.5) ──
+export type MetricDef = { label: string; unit: string; fmt?: string };
+export type HiddenLabels = {
+  types: Record<string, string>; metrics: Record<string, MetricDef>; unavailable_types: Record<string, string>;
+  weights: Record<string, string>; flow_metrics: string[]; fin_metrics: string[];
+};
+export type Cond = { min?: number; max?: number; eq?: boolean; allow_null?: boolean };
+export type HiddenItem = {
+  code: string; name: string; market: string | null; score: number | null; coverage_pct: number; types: string[]; new_types: string[];
+  reasons: Record<string, string[]>; metrics: Record<string, number | boolean | null>; matched?: string[];
+};
+export type BacktestBrief = {
+  id: number; start: string; end: string; created_at: string | null; datasets: string[];
+  horizons: Record<string, { n: number; avg: number | null; median: number | null; avg_excess: number | null; hit_rate: number | null; win_rate: number | null; worst: number | null; pending: number; ended_early: number }>;
+};
+export type HiddenResp =
+  | Blocked
+  | { blocked: false; available: false; labels: HiddenLabels }
+  | {
+      blocked: false; available: true; trade_date: string; type: string | null; total: number; items: HiddenItem[];
+      universe: number | null; counts: Record<string, number>; new: Record<string, number>; labels: HiddenLabels;
+      default_conditions: Record<string, Record<string, Cond>>; backtests: Record<string, BacktestBrief>; stories: StoryCard[];
+    };
+
+export type FinQuarter = { year: number; quarter: number; label: string; rcept_date: string } & Record<string, number | string | null>;
+export type CompanyDetail = {
+  blocked: false;
+  stock: { code: string; name: string; market: string | null; security_type: string; security_label: string | null; status: string;
+    listing_date: string | null; is_suspended: boolean | null; is_administrative: boolean | null };
+  company: null | { name: string; name_eng: string | null; ceo_name: string | null; est_date: string | null; acc_month: string | null; homepage: string | null; induty_code: string | null };
+  price: null | { trade_date: string; close: number | null; change_rate: number | null; market_cap: number | null; market_cap_display: string | null;
+    avg_tv_20_display: string | null; high: number | null; low: number | null; series: { date: string; close: number | null }[]; note: string };
+  financials: null | { fs_label: string; other_fs: string[]; quarters: FinQuarter[]; annual: (Record<string, number | string | null> & { year: number })[];
+    metrics: Record<string, number | string | boolean | string[] | null> | null; labels: Record<string, string>; datasets: string[] };
+  leader: null | { trade_date: string; period: number; score: number | null; rank_all: number | null; ranked: number | null; label_names: string[] };
+  hidden: null | { trade_date: string; score: number | null; coverage_pct: number | null; types: string[]; reasons: Record<string, string[]>;
+    metrics: Record<string, number | boolean | null>; history: { trade_date: string; types: string[]; score: number | null }[] };
+  themes: { slug: string; name: string; relation_type: string; relevance_score: number | null }[];
+  report: null | { rcept_no: string; report_name: string; rcept_date: string; url: string; sections: { key: string; label: string; excerpt: string; truncated: boolean }[] };
+  hidden_sections: Record<string, string[]>;
+  labels: { hidden_types: Record<string, string>; hidden_metrics: Record<string, MetricDef>; leader: Record<string, string> };
+};
+
+/** 지표 값 표시(단위·형식 규칙은 백엔드 hidden.METRICS 와 같다). */
+export function fmtMetric(v: number | boolean | null | undefined, def: MetricDef | undefined): string {
+  if (v == null) return "—";
+  if (typeof v === "boolean" || def?.fmt === "bool") return v ? "예" : "아니오";
+  const unit = def?.unit ?? "";
+  if (def?.fmt === "krw") return fmtKrw(v);
+  if (def?.fmt === "ratio") return `${num(v * 100, 0)}%`;
+  if (unit === "%" || unit === "%p") return `${num(v, Math.abs(v) < 1 ? 2 : 1)}${unit}`;
+  if (unit === "위" || unit === "회") return `${v}${unit}`;
+  if (unit === "배") return `${num(v, 2)}배`;
+  return num(v, 2);
+}

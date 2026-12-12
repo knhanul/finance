@@ -165,6 +165,8 @@ def reason_text(r: dict[str, Any]) -> str:
         parts.append(_fmt(k, c["eq"]))
     if v is None:
         return f"{METRICS[k]['label']}: 해당 없음(조건상 허용)"
+    if METRICS[k].get("fmt") == "bool" and set(c) == {"eq"}:
+        return f"{METRICS[k]['label']} 조건 {'충족' if v == c['eq'] else '미충족'}"
     return f"{METRICS[k]['label']} {_fmt(k, v)} (기준 {' · '.join(parts)})"
 
 

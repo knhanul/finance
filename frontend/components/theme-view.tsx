@@ -87,7 +87,7 @@ export function ThemeView() {
                   <li key={m.code} className="py-3">
                     <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm" style={{ fontVariantNumeric: "tabular-nums" }}>
                       <span>
-                        <Link href={`/leaders/${m.code}`} className="font-medium hover:underline">{m.name}</Link>
+                        <Link href={`/stocks/${m.code}`} className="font-medium hover:underline">{m.name}</Link>
                         <span className="ml-1 text-xs text-muted">{m.code} · {RELATION_LABELS[m.relation_type] ?? m.relation_type}{m.relevance_score != null ? ` · 관련성 ${m.relevance_score}` : ""}</span>
                       </span>
                       <span className="text-xs">
