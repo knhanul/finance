@@ -32,13 +32,14 @@
 | 일별 시세(전 종목) | 공공데이터 `getStockPriceInfo` | KIS 기간별시세 | ✅ |
 | 일별 시세(수정주가) | KIS `inquire-daily-itemchartprice` (`FID_ORG_ADJ_PRC=0`) | — | ✅ 종목별 |
 | 현재가 | KIS `inquire-price` FHKST01010100 | — | ✅ |
-| 지수 일별 | KIS `inquire-daily-indexchartprice` FHKUP03500100 | 공공데이터 지수시세정보 | Provider ✅ / 저장 v0.2 |
-| 휴장일 | KIS `chk-holiday` CTCA0903R (실전 전용, 1일 1회 수준 권장) | 공공데이터 시세 존재일 | Provider ✅ / 저장 v0.2 |
+| 지수 일별 | KIS `inquire-daily-indexchartprice` FHKUP03500100 | 공공데이터 지수시세정보(미구현) | ✅ 저장 v0.2 (Mock 테스트, 실호출 미확인) |
+| 휴장일 | KIS `chk-holiday` CTCA0903R (실전 전용, 1일 1회 수준 권장) | 공공데이터 시세 존재일 | ✅ 저장 v0.2 (Mock 테스트) |
+| 업종 마스터 | KIS `idxcode.mst.zip` (인증 불필요) | — | ✅ v0.2 (Mock 테스트) |
 | 투자자별 매매동향 | KIS `inquire-investor-daily-by-market` FHPTJ04040000, `investor-trade-by-stock-daily` FHPTJ04160001 | — | v0.3 |
 | 프로그램 매매 | KIS `program-trade-by-stock-daily` FHPPG04650201 | — | v0.3 |
 | 공매도 | KIS `daily-short-sale` FHPST04830000 | 공공데이터 주식대차정보 | v0.3 |
 | 순위(등락률·거래량·시총) | KIS `ranking/fluctuation` FHPST01700000, `volume-rank` FHPST01710000, `ranking/market-cap` FHPST01740000 | 자체 계산 | v0.3 (자체 계산 우선) |
-| 멀티종목 시세 | KIS `intstock-multprice` FHKST11300006 | — | v0.2 |
+| 멀티종목 시세 | KIS `intstock-multprice` FHKST11300006 | — | v0.3 |
 | 기업개황 | OpenDART `company.json` | 공공데이터 기업기본정보 | Provider ✅ / 저장 v0.4 |
 | 공시 목록 | OpenDART `list.json` | KIS 시황/공시 제목 FHKST01011800 | Provider ✅ / 저장 v0.4 |
 | 재무제표 | OpenDART `fnlttSinglAcnt(All)`, XBRL | 공공데이터 기업 재무정보 | v0.5 |
@@ -65,6 +66,8 @@
 - [ ] 공공데이터 `srtnCd` 형식(‘A’ 접두 유무), ETN·ELW 포함 범위
 - [ ] 공공데이터 개발계정/운영계정 트래픽 한도
 - [ ] KIS 기간별시세 과거 제공 범위, `mod_yn`·`flng_cls_code` 의미
+- [ ] KIS 지수 `acml_tr_pbmn`(거래대금) 단위 — 확인 전까지 `trading_value_raw` 로만 저장
+- [ ] KIS 업종 마스터 코드와 종목 마스터 업종 분류 코드의 대응 관계
 - [ ] KIS 마스터 파일의 `상장주수` 단위(코스닥 헤더는 '천주'로 표기)
 - [ ] DART `corpCode.xml` 크기·갱신 주기, 일일 한도의 정확한 값
 - [ ] ECOS 카탈로그 12개 지표 코드(`ecos.verify_catalog` 작업으로 자동 확인)

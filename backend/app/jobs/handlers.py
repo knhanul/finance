@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings
 from app.core.timeutil import today_kst
-from app.services import daily_prices, economic, stock_master
+from app.services import daily_prices, economic, market, stock_master
 from app.services.provider_runtime import build_provider
 from app.storage.archive import sync_pending_to_nas
 
@@ -114,6 +114,41 @@ def run_nas_sync(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
     return sync_pending_to_nas(ctx.session, ctx.settings, limit=int(p.get("limit", 500)))
 
 
+def run_kis_index(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
+    end = _date(p, "end", today_kst())
+    start = _date(p, "start", end - timedelta(days=14))
+    codes = p.get("codes") or ["0001", "1001", "2001"]
+    prov = ctx.provider("kis")
+    out = [market.collect_kis_index(ctx.session, prov, c, start, end) for c in codes]
+    return {"indices": out}
+
+
+def run_kis_holidays(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
+    return market.collect_kis_holidays(ctx.session, ctx.provider("kis"), _date(p, "base_date", today_kst()))
+
+
+def run_kis_sectors(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
+    return market.sync_sector_codes(ctx.session, ctx.provider("kis"))
+
+
+def run_market_summary(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
+    d = _date(p, "trade_date", None) if p.get("trade_date") else market.latest_price_date(ctx.session)
+    if d is None:
+        raise LookupError("저장된 공공데이터 시세가 없습니다")
+    return market.compute_market_summary(ctx.session, d)
+
+
+def run_ai_enqueue(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
+    from app.ai import jobs as ai_jobs  # 순환 import 방지
+
+    job_type = p.get("job_type") or "daily-story"
+    d = _date(p, "trade_date", None) if p.get("trade_date") else market.latest_price_date(ctx.session)
+    if d is None:
+        raise LookupError("저장된 공공데이터 시세가 없습니다")
+    job = ai_jobs.create_ai_job(ctx.session, job_type, d, created_by="scheduler", force=bool(p.get("force")))
+    return {"ai_job_id": job.id, "job_type": job_type, "trade_date": d.isoformat(), "status": job.status}
+
+
 REGISTRY: dict[str, JobSpec] = {s.job_type: s for s in [
     JobSpec("public_data.listed_sync", "public_data", "KRX 상장종목정보로 종목 마스터 갱신", run_public_listed,
             '{"bas_dt": "YYYY-MM-DD"} (생략 시 직전 평일)'),
@@ -130,5 +165,13 @@ REGISTRY: dict[str, JobSpec] = {s.job_type: s for s in [
     JobSpec("ecos.verify_catalog", "ecos", "경제지표 코드 검증", run_ecos_verify, "{}"),
     JobSpec("ecos.collect", "ecos", "경제지표 수집", run_ecos_collect,
             '{"key": "base_rate", "start": "20240101", "end": "20241231"}'),
+    JobSpec("kis.index_daily", "kis", "주요 지수 일봉(KIS, 코스피·코스닥·코스피200)", run_kis_index,
+            '{"start": "...", "end": "...", "codes": ["0001","1001","2001"]} (생략 시 최근 14일)'),
+    JobSpec("kis.holidays", "kis", "휴장일 달력 갱신(KIS, 실전 전용)", run_kis_holidays, '{"base_date": "YYYY-MM-DD"}'),
+    JobSpec("kis.sector_sync", "kis", "업종코드 마스터(idxcode) 갱신", run_kis_sectors, "{}"),
+    JobSpec("analysis.market_summary", None, "시장 종합 분석 계산", run_market_summary,
+            '{"trade_date": "YYYY-MM-DD"} (생략 시 최신 시세일)'),
+    JobSpec("ai.enqueue", None, "AI 해설 작업 생성(권한 확인 후)", run_ai_enqueue,
+            '{"job_type": "daily-story|market-summary|macro-analysis", "trade_date": "...", "force": false}'),
     JobSpec("nas.sync", None, "원본 파일 NAS 동기화", run_nas_sync, '{"limit": 500}'),
 ]}

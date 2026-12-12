@@ -50,7 +50,7 @@ ECOS_CANDIDATES: list[dict] = [
 
 
 def seed_reference_data(session: Session) -> dict[str, int]:
-    added = {"providers": 0, "licenses": 0, "ecos_catalog": 0}
+    added = {"providers": 0, "licenses": 0, "ecos_catalog": 0, "prompts": 0}
     for code, cls in PROVIDER_CLASSES.items():
         if session.get(DataProvider, code) is None:
             session.add(DataProvider(code=code, name=cls.name, priority=DEFAULT_PRIORITY.get(code, 100),
@@ -74,4 +74,8 @@ def seed_reference_data(session: Session) -> dict[str, int]:
             ))
             added["ecos_catalog"] += 1
     session.commit()
+    from app.ai.prompts import seed_prompts
+    from app.ai.requests import BUILDERS
+
+    added["prompts"] = seed_prompts(session, list(BUILDERS))
     return added

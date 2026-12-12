@@ -68,10 +68,12 @@ class Settings(BaseSettings):
     nas_base_path: str = "finance"
     nas_verify_tls: bool = True
 
-    # ── AI 연동 (v0.2에서 사용) ─────────────────────────────
+    # ── AI 연동 ───────────────────────────────────────────
+    # MacBook AI Worker(Pull 방식) 인증 토큰. 미설정 시 /api/ai-worker/* 비활성.
+    finance_worker_token: SecretStr | None = None
+    # 2안(서버 → OpenClaw Push) 예약 항목 — 현재 미사용. Gateway 는 외부에 노출하지 않는다.
     openclaw_gateway_url: str | None = None
     openclaw_gateway_token: SecretStr | None = None
-    finance_worker_token: SecretStr | None = None
 
     # ── HTTP 공통 ────────────────────────────────────────
     http_timeout_seconds: float = 30.0

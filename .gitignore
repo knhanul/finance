@@ -18,3 +18,4 @@ node_modules/
 frontend/out/
 *.tsbuildinfo
 next-env.d.ts
+ai-worker/finance-ai-worker.env

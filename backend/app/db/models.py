@@ -439,3 +439,205 @@ class EconomicIndicatorRevision(Base):
     old_value: Mapped[Decimal | None] = mapped_column(Numeric(30, 8))
     new_value: Mapped[Decimal | None] = mapped_column(Numeric(30, 8))
     detected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# ════════════════════════════════════════════════════════════
+# v0.2 — 지수·시장 분석
+# ════════════════════════════════════════════════════════════
+
+
+class MarketIndexDaily(Base):
+    """시장 지수 일봉. 등락은 직전 저장 종가 기준으로 계산해 저장한다."""
+
+    __tablename__ = "market_index_daily"
+    __table_args__ = (Index("ix_index_daily_date", "trade_date"),)
+
+    index_code: Mapped[str] = mapped_column(String(8), primary_key=True)  # 0001 코스피 등(KIS 업종코드)
+    trade_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    provider_code: Mapped[str] = mapped_column(String(32), primary_key=True)
+    name: Mapped[str | None] = mapped_column(String(100))
+    open: Mapped[Decimal | None] = mapped_column(Numeric(14, 4))
+    high: Mapped[Decimal | None] = mapped_column(Numeric(14, 4))
+    low: Mapped[Decimal | None] = mapped_column(Numeric(14, 4))
+    close: Mapped[Decimal | None] = mapped_column(Numeric(14, 4))
+    change: Mapped[Decimal | None] = mapped_column(Numeric(14, 4))
+    change_rate: Mapped[Decimal | None] = mapped_column(Numeric(10, 4))  # %
+    volume: Mapped[int | None] = mapped_column(BigInteger)
+    # 제공처 원값. KIS 지수 누적거래대금 단위는 실측 전(백만원 추정)이므로 분석에는 종목 합계를 쓴다.
+    trading_value_raw: Mapped[Decimal | None] = mapped_column(Numeric(24, 0))
+    extra: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SectorCode(Base):
+    """KIS 업종코드(idxcode.mst). 종목 마스터의 지수업종 분류코드 이름 표시용."""
+
+    __tablename__ = "sector_codes"
+
+    code: Mapped[str] = mapped_column(String(8), primary_key=True)
+    name: Mapped[str] = mapped_column(String(100))
+    source: Mapped[str] = mapped_column(String(32))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())
+
+
+class MarketSummary(Base):
+    """시장 종합 분석 결과(프로그램 계산값). AI 요청의 근거 데이터가 된다."""
+
+    __tablename__ = "market_summaries"
+
+    trade_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    market: Mapped[str] = mapped_column(String(16), primary_key=True)  # KOSPI | KOSDAQ | ALL
+    metrics: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    states: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    # 사용한 데이터셋(provider/dataset) — 이용 권한 판단에 사용
+    datasets: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    coverage: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    algorithm_version: Mapped[str] = mapped_column(String(16))
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                  onupdate=func.now())
+
+
+# ════════════════════════════════════════════════════════════
+# v0.2 — AI 작업·콘텐츠
+# ════════════════════════════════════════════════════════════
+
+
+class AiPromptVersion(Base):
+    """공통 금융 스킬(job_type='common')과 작업별 프롬프트의 버전."""
+
+    __tablename__ = "ai_prompt_versions"
+    __table_args__ = (UniqueConstraint("job_type", "version"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    job_type: Mapped[str] = mapped_column(String(40))
+    version: Mapped[int] = mapped_column(Integer)
+    content: Mapped[str] = mapped_column(Text)
+    active: Mapped[bool] = mapped_column(Boolean, default=False)
+    note: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str | None] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AiJob(Base):
+    """AI 작업 대기열. MacBook Worker 가 lease 를 받아 처리하고 결과를 제출한다(Pull 방식)."""
+
+    __tablename__ = "ai_jobs"
+    __table_args__ = (
+        Index("ix_ai_jobs_pick", "status", "priority", "run_after"),
+        Index("uq_ai_jobs_active_dedupe", "dedupe_key", unique=True,
+              postgresql_where=text("status IN ('queued','leased')")),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    job_type: Mapped[str] = mapped_column(String(40))
+    dedupe_key: Mapped[str | None] = mapped_column(String(200))
+    priority: Mapped[int] = mapped_column(Integer, default=50)
+    # queued | leased | completed | failed | cancelled
+    status: Mapped[str] = mapped_column(String(16), default="queued")
+    request_json: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    schema_version: Mapped[str] = mapped_column(String(8))
+    prompt_version_ids: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    data_as_of: Mapped[str | None] = mapped_column(String(40))
+    license_scope: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3)
+    lease_owner: Mapped[str | None] = mapped_column(String(100))
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    run_after: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_by: Mapped[str | None] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error: Mapped[str | None] = mapped_column(Text)
+
+
+class AiJobLog(Base):
+    __tablename__ = "ai_job_logs"
+    __table_args__ = (Index("ix_ai_job_logs_job", "job_id"), Index("ix_ai_job_logs_event_at", "event", "at"))
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("ai_jobs.id", ondelete="CASCADE"))
+    event: Mapped[str] = mapped_column(String(32))  # created | leased | heartbeat | result | failed | expired …
+    detail: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AiResponse(Base):
+    """AI 응답 원문과 검증 결과. 원문은 수정하지 않는다."""
+
+    __tablename__ = "ai_responses"
+    __table_args__ = (Index("ix_ai_responses_job", "job_id"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("ai_jobs.id", ondelete="CASCADE"))
+    raw_text: Mapped[str] = mapped_column(Text)
+    parsed_json: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    validation: Mapped[dict[str, Any]] = mapped_column(JSONB)  # {passed, errors[], warnings[]}
+    model: Mapped[str | None] = mapped_column(String(100))
+    ai_provider: Mapped[str | None] = mapped_column(String(100))
+    worker: Mapped[str | None] = mapped_column(String(100))
+    latency_ms: Mapped[int | None] = mapped_column(Integer)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AiStory(Base):
+    """발행 단위 콘텐츠. 검증 실패는 held, 통과는 draft(관리자 승인 후 published)."""
+
+    __tablename__ = "ai_stories"
+    __table_args__ = (Index("ix_ai_stories_status", "status", "story_type", "published_at"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    job_id: Mapped[int | None] = mapped_column(ForeignKey("ai_jobs.id", ondelete="SET NULL"))
+    response_id: Mapped[int | None] = mapped_column(ForeignKey("ai_responses.id", ondelete="SET NULL"))
+    story_type: Mapped[str] = mapped_column(String(40))
+    title: Mapped[str] = mapped_column(Text)
+    subtitle: Mapped[str | None] = mapped_column(Text)
+    summary: Mapped[str | None] = mapped_column(Text)
+    story: Mapped[str | None] = mapped_column(Text)
+    # confirmed_facts, interpretations, possible_causes, uncertainties, watch_points, related_stocks …
+    body: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    data_as_of: Mapped[str | None] = mapped_column(String(40))
+    confidence: Mapped[str | None] = mapped_column(String(16))
+    # draft | held | published | unpublished | rejected
+    status: Mapped[str] = mapped_column(String(16), default="draft")
+    validation_passed: Mapped[bool] = mapped_column(Boolean, default=False)
+    license_scope: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    published_by: Mapped[str | None] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())
+
+    sources: Mapped[list[AiStorySource]] = relationship(back_populates="story", cascade="all, delete-orphan",
+                                                        order_by="AiStorySource.id")
+
+
+class AiStorySource(Base):
+    __tablename__ = "ai_story_sources"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    story_id: Mapped[int] = mapped_column(ForeignKey("ai_stories.id", ondelete="CASCADE"), index=True)
+    source_key: Mapped[str] = mapped_column(String(40))  # 요청의 sources[].id 또는 응답 근거 순번
+    source_type: Mapped[str] = mapped_column(String(32))  # provider | disclosure | web
+    ref: Mapped[str | None] = mapped_column(Text)
+    url: Mapped[str | None] = mapped_column(Text)
+    title: Mapped[str | None] = mapped_column(Text)
+    published_at: Mapped[str | None] = mapped_column(String(40))
+    # 시스템이 직접 확인한 출처(요청에 넣은 데이터·DB 공시번호)만 True. 웹 출처는 False(미확인)로 표시.
+    verified: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    story: Mapped[AiStory] = relationship(back_populates="sources")
+
+
+class AiStoryEvent(Base):
+    """콘텐츠 수정·발행 이력(수정 전 값 보존)."""
+
+    __tablename__ = "ai_story_events"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    story_id: Mapped[int] = mapped_column(ForeignKey("ai_stories.id", ondelete="CASCADE"), index=True)
+    action: Mapped[str] = mapped_column(String(32))  # created | edited | published | unpublished | held | rejected
+    actor: Mapped[str | None] = mapped_column(String(100))
+    detail: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

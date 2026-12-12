@@ -109,16 +109,35 @@ erDiagram
 | `economic_indicators` | 기간별 값(`period` = ECOS TIME) |
 | `economic_indicator_revisions` | 값 변경 시 이전 값 보존 |
 
+### 시장 분석 (v0.2 구현)
+
+| 테이블 | 설명 |
+|---|---|
+| `market_index_daily` | 지수 일별(코스피 0001·코스닥 1001·코스피200 2001). PK (index_code, trade_date, provider_code). 거래대금은 단위 미확인이라 `trading_value_raw` |
+| `sector_codes` | KIS 업종 마스터(`idxcode.mst`) 코드·이름 |
+| `market_summaries` | 시장 종합 계산 결과. PK (trade_date, market[KOSPI/KOSDAQ/ALL]), metrics·states·datasets·coverage·algorithm_version |
+
+### AI·콘텐츠 (v0.2 구현)
+
+| 테이블 | 설명 |
+|---|---|
+| `ai_prompt_versions` | 공통 스킬/작업 프롬프트 버전 |
+| `ai_jobs` | AI 작업 큐. 부분 유니크 인덱스 `uq_ai_jobs_active_dedupe`(queued/leased 상태의 dedupe_key) |
+| `ai_job_logs` | 작업 이벤트 |
+| `ai_responses` | 응답 원문·파싱 결과·검증 결과·모델·제공자 |
+| `ai_stories` | 이야기(draft/held/published/unpublished/rejected) |
+| `ai_story_sources` | 이야기 근거 |
+| `ai_story_events` | 수정(이전 값)·발행·상태 변경 이력 |
+
 ### 계획 (요구사항 8.3 기준, 구현 단계)
 
 | 그룹 | 테이블 | 단계 |
 |---|---|---|
-| 시세·수급 | `stock_prices_minute`, `stock_price_snapshots`, `market_indices`, `sector_indices`, `investor_flows`, `program_trading`, `short_selling`, `market_breadth` | v0.2–v0.3 |
+| 시세·수급 | `stock_prices_minute`, `stock_price_snapshots`, `sector_indices`, `investor_flows`, `program_trading`, `short_selling`, `market_breadth` | v0.2–v0.3 |
 | 기업 | `industry_classifications`, `listing_history`, `corporate_actions` | v0.2–v0.5 |
 | 공시·재무 | `disclosures`, `disclosure_documents`, `disclosure_revisions`, `financial_statements`, `financial_metrics`, `dividends`, `shareholder_history`, `company_business_profiles`, `company_relationships` | v0.4–v0.5 |
 | 거시 | `economic_calendar`, `exchange_rates`, `interest_rates`(카탈로그 뷰로 대체 검토) | v0.2 |
 | 테마·분석 | `themes`, `theme_relationships`, `theme_stocks`, `theme_membership_history`, `theme_evidence`, `theme_candidates`, `theme_scores`, `theme_lifecycle_history`, `leader_scores`, `leader_rank_history`, `hidden_stock_scores`, `market_snapshots`, `analysis_algorithm_versions`, `backtest_results` | v0.3–v0.5 |
-| AI·콘텐츠 | `ai_jobs`, `ai_job_logs`, `ai_prompt_versions`, `ai_responses`, `ai_stories`, `ai_story_sources`, `story_revisions`, `story_publication_history` | v0.2 |
 | 사용자 | `users`, `watchlists` | v0.7 (v0.1은 단일 관리자 계정을 .env 로 관리) |
 
 ## 3. 설계 결정

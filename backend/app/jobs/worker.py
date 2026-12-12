@@ -127,6 +127,15 @@ DEFAULT_SCHEDULE: list[dict[str, Any]] = [
     {"id": "kis_master", "time": "07:30", "days": "weekdays", "job_type": "kis.master_sync", "enabled": True},
     {"id": "listed", "time": "13:30", "days": "weekdays", "job_type": "public_data.listed_sync", "enabled": True},
     {"id": "prices", "time": "13:45", "days": "weekdays", "job_type": "public_data.daily_prices", "enabled": True},
+    {"id": "kis_holidays", "time": "07:00", "days": "weekdays", "job_type": "kis.holidays", "enabled": True},
+    {"id": "kis_sectors", "time": "07:35", "days": "weekdays", "job_type": "kis.sector_sync", "enabled": True},
+    {"id": "kis_index", "time": "15:50", "days": "weekdays", "job_type": "kis.index_daily", "enabled": True},
+    {"id": "market_summary", "time": "14:30", "days": "weekdays", "job_type": "analysis.market_summary",
+     "enabled": True},
+    {"id": "ai_market_summary", "time": "14:40", "days": "weekdays", "job_type": "ai.enqueue", "enabled": True,
+     "params": {"job_type": "market-summary"}},
+    {"id": "ai_daily_story", "time": "14:45", "days": "weekdays", "job_type": "ai.enqueue", "enabled": True,
+     "params": {"job_type": "daily-story"}},
     {"id": "missing", "time": "23:30", "days": "daily", "job_type": "quality.missing_scan", "enabled": True},
     {"id": "nas", "time": "02:00", "days": "daily", "job_type": "nas.sync", "enabled": True,
      "params": {"limit": 20000}},
@@ -140,7 +149,29 @@ def get_schedule(session: Session) -> list[dict[str, Any]]:
                             description="자동 수집 일정(KST). 관리자 화면에서 변경 가능")
         session.add(row)
         session.commit()
+    _merge_new_defaults(session, row)
     return list(row.value)
+
+
+DEFAULTS_SEEN_KEY = "collection_schedule_defaults_seen"
+
+
+def _merge_new_defaults(session: Session, row: SystemSetting) -> None:
+    """새 버전에서 추가된 기본 일정만 한 번 덧붙인다(관리자가 지운 항목은 되살리지 않음)."""
+    seen_row = session.get(SystemSetting, DEFAULTS_SEEN_KEY)
+    current_ids = {e["id"] for e in row.value}
+    seen = set(seen_row.value) if seen_row else current_ids
+    new = [e for e in DEFAULT_SCHEDULE if e["id"] not in seen and e["id"] not in current_ids]
+    all_ids = sorted(seen | current_ids | {e["id"] for e in DEFAULT_SCHEDULE})
+    if new:
+        row.value = [*row.value, *new]
+    if seen_row is None:
+        session.add(SystemSetting(key=DEFAULTS_SEEN_KEY, value=all_ids, description="이미 반영한 기본 일정 id"))
+    elif new or set(seen_row.value) != set(all_ids):
+        seen_row.value = all_ids
+    else:
+        return
+    session.commit()
 
 
 def due_entries(schedule: list[dict[str, Any]], state: dict[str, str], now: datetime) -> list[dict[str, Any]]:

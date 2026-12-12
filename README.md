@@ -3,14 +3,16 @@
 > 숫자 너머의 이야기를 읽다.
 
 국내 금융 데이터를 직접 수집·검증·분석하고, 그 의미를 사람의 언어로 해설하는 금융 지식 플랫폼.
-현재 **v0.1 금융 데이터 기반 구축** 단계이다. 문서 목록은 [docs/](docs/), 요약은 [docs/PROJECT_OVERVIEW.md](docs/PROJECT_OVERVIEW.md).
+현재 **v0.2 금융 이야기 서비스** 단계이다(v0.1 데이터 기반 위에 시장 분석·AI 해설·공개 화면 추가). 문서 목록은 [docs/](docs/), 요약은 [docs/PROJECT_OVERVIEW.md](docs/PROJECT_OVERVIEW.md).
 
 ## 구성
 
 | 디렉터리 | 내용 |
 |---|---|
 | `backend/` | FastAPI · SQLAlchemy · Alembic. Provider(KIS·공공데이터·DART·ECOS), 작업 큐, Worker, 스케줄러, 관리자 API |
-| `frontend/` | Next.js 16 관리자 화면 |
+| `frontend/` | Next.js 16 공개 화면(홈·시장·거시·이야기)과 관리자 화면 |
+| `backend/prompts/` | AI 공통 금융 스킬·작업별 프롬프트(최초 실행 시 DB 에 v1 로 저장) |
+| `ai-worker/` | MacBook 에서 실행하는 AI Worker(서버 큐 → OpenClaw → 결과 제출) |
 | `docs/` | 설계·정책·체크리스트 |
 
 ## 서버 배포 (Docker Compose)
@@ -86,6 +88,15 @@ docker compose exec api python -m app.cli enqueue public_data.listed_sync
 ```
 
 이후 `kis.master_sync` → `dart.corp_code_sync` → `public_data.daily_prices`(`{"start":"2024-01-01","end":"2024-01-31"}` 처럼 월 단위) → `quality.missing_scan` 순서. 자세한 절차는 [docs/DATA_COLLECTION_POLICY.md](docs/DATA_COLLECTION_POLICY.md).
+
+## v0.2 운영 (시장 분석 · AI 이야기)
+
+1. **데이터 이용 권한 설정** — 관리자 「데이터 이용 권한」에서 약관을 확인한 뒤 `public_data/stock_price_info`, `kis/domestic_quotes`, `ecos/statistics` 의 `ai_transfer`(AI 전달)·`public_web`(공개 화면)을 설정한다. 설정 전에는 공개 화면에 “권한 확인 전” 안내만 나오고 AI 작업은 생성되지 않는다.
+2. **Worker 토큰** — `docker compose exec api python -m app.cli gen-secret` 으로 만든 값을 서버 `.env` 의 `FINANCE_WORKER_TOKEN` 에 넣고 api 를 재시작한다.
+3. **MacBook Worker** — [ai-worker/README.md](ai-worker/README.md) 대로 `finance-ai-worker.env` 를 만들고(같은 토큰, 서버 주소, OpenClaw 를 호출하는 `AI_COMMAND`), `--check` → `--once` 로 확인 후 systemd 사용자 서비스로 등록한다. 기존 OpenClaw·텔레그램 설정은 바꾸지 않는다.
+4. **흐름** — 지수 수집(15:50)·일별 시세 → 시장 종합(14:30) → AI 시장 해설(14:40)·오늘의 이야기(14:45) 작업 → Worker 가 처리 → 검증 → 관리자 「콘텐츠 발행」에서 확인·발행 → 공개 화면에 표시. 수동 실행은 관리자 「시장 분석」「AI 작업」에서.
+
+자세한 내용: [docs/AI_INTEGRATION.md](docs/AI_INTEGRATION.md), [docs/ANALYSIS_ALGORITHMS.md](docs/ANALYSIS_ALGORITHMS.md).
 
 ## 개발
 

@@ -48,6 +48,10 @@ MASTER_URLS = {
     "KONEX": "https://new.real.download.dws.co.kr/common/master/konex_code.mst.zip",
 }
 
+SECTOR_MASTER_URL = "https://new.real.download.dws.co.kr/common/master/idxcode.mst.zip"
+# 주요 지수 코드(공식 예제 설명: 0001 코스피, 1001 코스닥, 2001 코스피200)
+INDEX_CODES = {"0001": "코스피", "1001": "코스닥", "2001": "코스피200"}
+
 # (경로, TR ID) — 공식 예제에서 확인한 값
 EP_TOKEN = "/oauth2/tokenP"
 EP_PRICE = ("/uapi/domestic-stock/v1/quotations/inquire-price", "FHKST01010100")
@@ -265,19 +269,52 @@ class KisProvider(BaseProvider):
         return [normalize_daily_row(rows[k]) for k in sorted(rows)]
 
     def get_index_daily(self, index_code: str, start: date, end: date) -> list[dict[str, Any]]:
-        """업종/지수 기간별 시세. index_code: 0001 KOSPI, 1001 KOSDAQ (공식 백테스터 상수 기준)."""
+        """업종/지수 기간별 일봉. index_code: 0001 코스피, 1001 코스닥, 2001 코스피200
+        (공식 예제 exp_index_trend·short_sale 의 코드 설명 기준).
+
+        1회 응답 건수 상한이 문서에 명시되어 있지 않아 종목 일봉과 같이 조회 종료일을 앞당기며 반복한다.
+        """
         path, tr = EP_INDEX_DAILY
-        params = {
-            "FID_COND_MRKT_DIV_CODE": "U",
-            "FID_INPUT_ISCD": index_code,
-            "FID_INPUT_DATE_1": yyyymmdd(start),
-            "FID_INPUT_DATE_2": yyyymmdd(end),
-            "FID_PERIOD_DIV_CODE": "D",
-        }
-        res = self.get(path, tr, params)
-        self.save_raw(RawPayload("domestic_index_daily", res.raw, "application/json", as_of=end,
-                                 request_meta={"tr_id": tr, **params}))
-        return res.body.get("output2") or []
+        rows: dict[str, dict[str, Any]] = {}
+        cursor_end = end
+        for _ in range(60):
+            params = {
+                "FID_COND_MRKT_DIV_CODE": "U",
+                "FID_INPUT_ISCD": index_code,
+                "FID_INPUT_DATE_1": yyyymmdd(start),
+                "FID_INPUT_DATE_2": yyyymmdd(cursor_end),
+                "FID_PERIOD_DIV_CODE": "D",
+            }
+            res = self.get(path, tr, params)
+            self.save_raw(RawPayload("domestic_index_daily", res.raw, "application/json", as_of=cursor_end,
+                                     request_meta={"tr_id": tr, **params}))
+            page = [r for r in (res.body.get("output2") or []) if r.get("stck_bsop_date")]
+            new = [r for r in page if r["stck_bsop_date"] not in rows]
+            for r in new:
+                rows[r["stck_bsop_date"]] = r
+            if not new:
+                break
+            oldest = min(parse_yyyymmdd(r["stck_bsop_date"]) for r in page)
+            if oldest <= start:
+                break
+            cursor_end = oldest - timedelta(days=1)
+        out = [normalize_index_row(rows[k]) for k in sorted(rows)]
+        return [r for r in out if start <= r["trade_date"] <= end]
+
+    def download_sector_master(self) -> dict[str, str]:
+        """업종코드 마스터(idxcode.mst). 공식 stocks_info/sector_code.py 의 파싱 규칙을 따른다."""
+
+        def parse(resp: httpx.Response) -> bytes:
+            if resp.status_code != 200:
+                raise self.http_error(resp)
+            return resp.content
+
+        content = self.call("GET", SECTOR_MASTER_URL, endpoint="master:idxcode", parse=parse, use_cache=False)
+        self.save_raw(RawPayload("master_idxcode", content, "application/zip",
+                                 request_meta={"url": SECTOR_MASTER_URL}))
+        with zipfile.ZipFile(io.BytesIO(content)) as zf:
+            text = zf.read(zf.namelist()[0]).decode("cp949", errors="replace")
+        return parse_sector_master(text)
 
     def get_holidays(self, base_date: date) -> list[dict[str, Any]]:
         """국내휴장일조회. 공식 안내상 원장 서비스 부하로 1일 1회 수준 호출 권장 — 결과를 저장해 재사용한다."""
@@ -314,12 +351,14 @@ class KisProvider(BaseProvider):
             Capability("current_price", "주식현재가 시세", EP_PRICE[0], True, EP_PRICE[1]),
             Capability("daily_prices", "국내주식기간별시세(일/주/월/년)", EP_DAILY[0], True,
                        f"{EP_DAILY[1]}, 1회 최대 100건, 수정주가/원주가 선택"),
-            Capability("index_daily", "업종기간별시세", EP_INDEX_DAILY[0], True, EP_INDEX_DAILY[1]),
+            Capability("index_daily", "업종기간별시세", EP_INDEX_DAILY[0], True,
+                       f"{EP_INDEX_DAILY[1]}, 코스피 0001·코스닥 1001·코스피200 2001"),
             Capability("holidays", "국내휴장일조회", EP_HOLIDAY[0], True, f"{EP_HOLIDAY[1]}, 실전 전용"),
             Capability("master_file", "종목 마스터 파일", "new.real.download.dws.co.kr", True, "인증 불필요"),
             Capability("investor_daily_by_market", "시장별 투자자매매동향(일별)",
                        EP_INVESTOR_DAILY_BY_MARKET[0], False, "v0.3 예정"),
-            Capability("multi_price", "관심종목(멀티종목) 시세", EP_MULTI_PRICE[0], False, "v0.2 예정"),
+            Capability("multi_price", "관심종목(멀티종목) 시세", EP_MULTI_PRICE[0], False, "v0.3 예정(장중 수집)"),
+            Capability("sector_master", "업종코드 마스터(idxcode.mst)", SECTOR_MASTER_URL, True, "인증 불필요"),
             Capability("trading", "주문·잔고", "/uapi/domestic-stock/v1/trading/*", False, "개발 범위 제외(차단)"),
         ]
 
@@ -357,6 +396,42 @@ def _num(v: Any) -> str | None:
         return None
     s = str(v).strip()
     return s or None
+
+
+def normalize_index_row(r: dict[str, Any]) -> dict[str, Any]:
+    """KIS 업종기간별시세 output2 → 공통 형식(공식 예제 COLUMN_MAPPING 기준 필드)."""
+    return {
+        "trade_date": parse_yyyymmdd(r["stck_bsop_date"]),
+        "open": _num(r.get("bstp_nmix_oprc")),
+        "high": _num(r.get("bstp_nmix_hgpr")),
+        "low": _num(r.get("bstp_nmix_lwpr")),
+        "close": _num(r.get("bstp_nmix_prpr")),
+        "volume": _num(r.get("acml_vol")),
+        "trading_value": _num(r.get("acml_tr_pbmn")),
+        "extra": {"mod_yn": r["mod_yn"]} if r.get("mod_yn") else {},
+    }
+
+
+def parse_sector_master(text: str) -> dict[str, str]:
+    """idxcode.mst: 공식 예제는 코드=row[1:5], 이름=row[3:43].rstrip() 으로 읽는다(그대로 따름)."""
+    out: dict[str, str] = {}
+    for row in text.splitlines():
+        if len(row) < 6:
+            continue
+        code, name = row[1:5].strip(), row[3:43].rstrip()
+        if code and name:
+            # row[3:43] 은 코드 뒤 2자리와 겹치므로 앞쪽 숫자를 제거한다
+            out[code] = name.lstrip("0123456789 ").strip() or name.strip()
+    return out
+
+
+def normalize_holiday_row(r: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "trade_date": parse_yyyymmdd(r["bass_dt"]),
+        "is_open": r.get("opnd_yn") == "Y",
+        "is_business_day": r.get("bzdy_yn") == "Y",
+        "note": ",".join(f"{k}={r.get(k)}" for k in ("wday_dvsn_cd", "bzdy_yn", "tr_day_yn", "opnd_yn", "sttl_day_yn")),
+    }
 
 
 def normalize_daily_row(r: dict[str, Any]) -> dict[str, Any]:

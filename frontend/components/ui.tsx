@@ -37,16 +37,22 @@ export function statusTone(s: string | null | undefined): keyof typeof TONES {
     case "synced":
     case "allowed":
     case "verified":
+    case "completed":
+    case "published":
       return "ok";
     case "running":
     case "queued":
     case "pending":
+    case "leased":
+    case "draft":
       return "info";
     case "failed":
     case "error":
     case "auth_failed":
     case "denied":
     case "mismatch":
+    case "held":
+    case "rejected":
       return "error";
     case "not_configured":
     case "conditional":
@@ -75,6 +81,13 @@ export const STATUS_LABEL: Record<string, string> = {
   pending: "전송 대기",
   synced: "NAS 저장",
   disabled: "NAS 미설정",
+  leased: "AI 처리 중",
+  completed: "완료",
+  draft: "검토 대기",
+  held: "검증 보류",
+  published: "게시됨",
+  unpublished: "게시 중단",
+  rejected: "반려",
 };
 
 export function Status({ value }: { value: string | null | undefined }) {

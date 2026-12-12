@@ -190,7 +190,7 @@ def test_worker_success_records_result(sf, tmp_path):
 def test_scheduler_fires_once_per_day(sf):
     monday_14 = datetime(2024, 12, 30, 14, 0, tzinfo=KST)
     fired = scheduler_tick(sf, monday_14)
-    assert set(fired) == {"dart_corp", "kis_master", "listed", "prices", "nas"}
+    assert set(fired) == {"dart_corp", "kis_master", "kis_holidays", "kis_sectors", "listed", "prices", "nas"}
     assert scheduler_tick(sf, monday_14 + timedelta(minutes=1)) == []
     saturday_23 = datetime(2025, 1, 4, 23, 40, tzinfo=KST)
     assert set(scheduler_tick(sf, saturday_23)) == {"dart_corp", "missing", "nas"}

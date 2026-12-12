@@ -177,7 +177,8 @@ class PublicDataProvider(BaseProvider):
         return [
             Capability("stock_price", "주식시세정보", EP_STOCK_PRICE, True, "일별 종가·거래량·시총, D+1 갱신"),
             Capability("listed_info", "KRX상장종목정보", EP_LISTED, True, "ISIN·단축코드·법인등록번호"),
-            Capability("market_index", "지수시세정보", EP_MARKET_INDEX, False, "v0.2 예정"),
+            Capability("market_index", "지수시세정보", EP_MARKET_INDEX, False,
+                       "미구현 — 지수는 KIS 업종기간별시세 사용"),
             Capability("corp_basic", "기업기본정보", "GetCorpBasicInfoService", False, "검토 예정"),
             Capability("stock_issuance", "주식발행정보", "GetStocIssuInfoService", False,
                        "검토 예정(서비스명 검증 필요)"),

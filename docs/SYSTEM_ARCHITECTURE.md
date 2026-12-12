@@ -45,6 +45,19 @@
 4. 품질 작업이 제공처 간 교차 검증(`quality.cross_validate`)과 누락 탐색(`quality.missing_scan`)을 수행한다.
 5. `nas.sync` 가 원본을 NAS 로 올리고 크기·해시를 확인한다.
 
+## 3-1. 데이터 흐름 (v0.2 추가)
+
+```text
+KIS 지수·휴장일·업종 ──▶ market_index_daily / market_calendar / sector_codes
+일별 시세 + 지수 + 거시 ──▶ analysis.market_summary (ms-1) ──▶ market_summaries
+market_summaries ──ai_transfer 확인──▶ ai_jobs(queued)
+   ◀── MacBook finance-ai-worker (Pull, FINANCE_WORKER_TOKEN) ── OpenClaw → Grok
+응답 ──검증(스키마·수치·금지표현)──▶ ai_responses, ai_stories(draft/held)
+관리자 발행(public_web 확인) ──▶ 공개 화면 / · /market · /macro · /stories
+```
+
+스케줄(KST): 휴장일 07:00, 업종 07:35, 시장 종합 14:30, AI 시장 해설 14:40, 오늘의 이야기 14:45, 지수 15:50.
+
 ## 4. 모듈 경계
 
 | 계층 | 위치 | 규칙 |

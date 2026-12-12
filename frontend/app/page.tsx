@@ -1,22 +1,109 @@
-import Link from "next/link";
+"use client";
 
-// v0.1 단계: 공개 화면은 준비 중. 실제 데이터가 아닌 샘플 수치를 보여주지 않는다.
-export default function Home() {
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { MarketCard } from "@/components/market-blocks";
+import { BlockedNote, Change, Empty, H2, PublicShell } from "@/components/public";
+import { fmtAsOf, fmtPeriod, type Home, num, publicApi } from "@/lib/public";
+
+export default function HomePage() {
+  const [data, setData] = useState<Home | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    publicApi<Home>("/api/public/home").then(setData).catch((e) => setError(e.message));
+  }, []);
+
   return (
-    <main className="mx-auto w-full max-w-3xl px-6 py-24">
-      <p className="text-sm tracking-widest text-muted">NUNI FINANCE</p>
-      <h1 className="mt-3 font-serif text-4xl font-semibold">이야기가 있는 금융</h1>
-      <p className="mt-4 text-lg text-muted">숫자 너머의 이야기를 읽다.</p>
-      <div className="mt-12 border-t border-line pt-8 text-[15px] leading-7">
-        <p>
-          지금은 금융 데이터 기반(v0.1)을 구축하는 단계입니다. 수집과 검증이 끝난 데이터로
-          &lsquo;오늘의 금융 이야기&rsquo;를 준비하고 있습니다.
-        </p>
-        <p className="mt-2 text-muted">초기에는 관리자 인증이 필요한 비공개 서비스로 운영합니다.</p>
-      </div>
-      <Link href="/admin" className="mt-10 inline-block border-b border-ink pb-0.5 text-sm">
-        관리자 화면 →
-      </Link>
-    </main>
+    <PublicShell active="/">
+      {error && <Empty>데이터를 불러오지 못했습니다: {error}</Empty>}
+      {!data && !error && <p className="text-sm text-muted">불러오는 중…</p>}
+      {data && (
+        <div className="space-y-12">
+          <section aria-labelledby="today-story">
+            <p className="text-xs tracking-widest text-muted">오늘의 금융 이야기</p>
+            {data.daily_story ? (
+              <article className="mt-2">
+                <h1 id="today-story" className="font-serif text-3xl font-semibold leading-tight sm:text-4xl">
+                  <Link href={`/stories/${data.daily_story.id}`} className="hover:underline">{data.daily_story.title}</Link>
+                </h1>
+                {data.daily_story.subtitle && <p className="mt-2 text-lg text-muted">{data.daily_story.subtitle}</p>}
+                {data.daily_story.summary && <p className="mt-5 max-w-3xl text-[17px] leading-8">{data.daily_story.summary}</p>}
+                <p className="mt-4 text-xs text-muted">
+                  데이터 기준 {fmtAsOf(data.daily_story.data_as_of)} ·{" "}
+                  <Link href={`/stories/${data.daily_story.id}`} className="border-b border-ink text-ink">이야기 전체 읽기 →</Link>
+                </p>
+              </article>
+            ) : (
+              <div className="mt-2">
+                <h1 id="today-story" className="font-serif text-3xl font-semibold">아직 게시된 이야기가 없습니다</h1>
+                <p className="mt-3 text-sm text-muted">
+                  이야기는 수집·계산된 데이터로 AI 가 작성하고, 자동 검증과 관리자 확인을 거친 뒤 게시됩니다.
+                </p>
+              </div>
+            )}
+          </section>
+
+          <section>
+            <H2 aside={data.trade_date ? `${data.trade_date} 종가 기준` : undefined}>시장 기상도</H2>
+            {Object.keys(data.markets).length === 0 ? (
+              <Empty>아직 계산된 시장 분석이 없습니다.</Empty>
+            ) : (
+              <div className="grid gap-8 md:grid-cols-2 [&>*]:min-w-0">
+                {Object.entries(data.markets).map(([k, v]) => (
+                  <MarketCard key={k} market={k} data={v} />
+                ))}
+              </div>
+            )}
+            <p className="mt-4 text-right text-sm">
+              <Link href="/market" className="border-b border-ink">시장의 흐름 자세히 →</Link>
+            </p>
+          </section>
+
+          <section>
+            <H2>환율과 금리</H2>
+            {data.macro.blocked ? (
+              <BlockedNote message={data.macro.message} datasets={data.macro.datasets} />
+            ) : Object.keys(data.macro.items).length === 0 ? (
+              <Empty>검증·수집된 경제지표가 아직 없습니다.</Empty>
+            ) : (
+              <table className="w-full text-sm" style={{ fontVariantNumeric: "tabular-nums" }}>
+                <thead className="text-left text-xs text-muted">
+                  <tr className="border-b border-line">
+                    <th className="py-2 font-medium">지표</th>
+                    <th className="py-2 pl-3 text-right font-medium">값</th>
+                    <th className="py-2 pl-3 text-right font-medium">직전 대비</th>
+                    <th className="py-2 pl-3 text-right font-medium">기준</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {Object.entries(data.macro.items).map(([k, v]) => (
+                    <tr key={k} className="border-b border-line/60">
+                      <td className="py-2">{v.name}</td>
+                      <td className="whitespace-nowrap py-2 pl-3 text-right">{num(v.value)} <span className="text-xs text-muted">{v.unit ?? ""}</span></td>
+                      <td className="whitespace-nowrap py-2 pl-3 text-right"><Change value={v.change ?? null} unit="" /></td>
+                      <td className="whitespace-nowrap py-2 pl-3 text-right text-xs text-muted">{fmtPeriod(v.period)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
+
+          {data.stories.length > 0 && (
+            <section>
+              <H2>최근 이야기</H2>
+              <ul className="divide-y divide-line">
+                {data.stories.map((s) => (
+                  <li key={s.id} className="py-3">
+                    <p className="text-xs text-muted">{s.label} · {fmtAsOf(s.data_as_of)}</p>
+                    <Link href={`/stories/${s.id}`} className="font-serif text-lg font-semibold hover:underline">{s.title}</Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
+      )}
+    </PublicShell>
   );
 }

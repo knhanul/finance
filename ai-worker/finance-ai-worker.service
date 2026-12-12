@@ -1,0 +1,15 @@
+# systemd 사용자 서비스 예시 — 기존 OpenClaw·텔레그램 서비스와 별개로 동작한다.
+# 설치: cp finance-ai-worker.service ~/.config/systemd/user/ && systemctl --user daemon-reload
+#       systemctl --user enable --now finance-ai-worker
+[Unit]
+Description=NUNI FINANCE AI Worker (pull jobs from finance server)
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/finance-ai-worker
+ExecStart=/usr/bin/python3 %h/finance-ai-worker/finance_ai_worker.py --env %h/finance-ai-worker/finance-ai-worker.env
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target

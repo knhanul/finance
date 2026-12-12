@@ -1,0 +1,178 @@
+"""AI 요청 JSON 생성(요구사항 7.3, schema_version 1.0).
+
+- 전체 DB 가 아니라 분석에 필요한 요약값만 넣는다.
+- 각 데이터셋은 `ai_transfer` 권한이 allowed/conditional 일 때만 넣는다.
+  필수 데이터셋이 막혀 있으면 작업을 만들지 않는다.
+- 숫자는 프로그램이 계산한 값이며, AI 는 이 값만 사용하도록 검증기가 대조한다.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import date
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.ai.licenses import LicenseBlockedError, blocked
+from app.db.models import EconomicIndicatorCatalog, EconomicIndicatorValue, MarketSummary
+from app.services.market import DS_INDEX, DS_MACRO, DS_PRICES, STATE_LABELS
+
+SCHEMA_VERSION = "1.0"
+DATASET_TITLES = {
+    DS_PRICES: "금융위원회 주식시세정보(공공데이터포털)",
+    DS_INDEX: "한국투자증권 Open API 업종기간별시세",
+    DS_MACRO: "한국은행 ECOS 통계",
+}
+
+
+def data_as_of(d: date) -> str:
+    # 공공데이터 시세는 정규시장 종가 기준(15:30 KST)
+    return f"{d.isoformat()}T15:30:00+09:00"
+
+
+def _summary(session: Session, d: date, market: str) -> MarketSummary | None:
+    return session.get(MarketSummary, (d, market))
+
+
+def _prev_summary(session: Session, d: date, market: str) -> MarketSummary | None:
+    return session.scalar(select(MarketSummary).where(MarketSummary.market == market, MarketSummary.trade_date < d)
+                          .order_by(MarketSummary.trade_date.desc()).limit(1))
+
+
+def _compact_market(m: dict[str, Any], *, include_index: bool) -> dict[str, Any]:
+    out = {
+        "index": m.get("index") if include_index else None,
+        "breadth": m["breadth"],
+        "trading_value": m["trading_value"],
+        "size": m["size"],
+        "index_contributors": {
+            "top_positive": m["index_contributors"]["top_positive"][:3],
+            "top_negative": m["index_contributors"]["top_negative"][:3],
+            "unit": m["index_contributors"]["unit"],
+        },
+        "movers": {k: (v[:5] if isinstance(v, list) else v) for k, v in m["movers"].items()},
+        "highs_lows": m["highs_lows"],
+    }
+    sectors = (m.get("sectors") or {}).get("items")
+    if sectors:
+        out["sectors"] = {"strongest": sectors[:3], "weakest": list(reversed(sectors[-3:])),
+                          "note": m["sectors"]["note"]}
+    return out
+
+
+def _states(row: MarketSummary) -> list[dict[str, str]]:
+    return [{"code": s, "label": STATE_LABELS.get(s, s)} for s in row.states]
+
+
+class Built:
+    def __init__(self, request: dict[str, Any], datasets: list[str], excluded: list[str]):
+        self.request, self.datasets, self.excluded = request, datasets, excluded
+
+
+def _gate(session: Session, required: list[str], optional: list[str]) -> tuple[list[str], list[str]]:
+    hard = blocked(session, required, "ai_transfer")
+    if hard:
+        raise LicenseBlockedError("ai_transfer", hard)
+    soft = blocked(session, optional, "ai_transfer")
+    return required + [d for d in optional if d not in soft], soft
+
+
+def _sources(d: date, datasets: list[str]) -> list[dict[str, str]]:
+    return [{"id": f"s{i + 1}", "type": "provider", "ref": f"{ds}/{d.isoformat()}", "title": DATASET_TITLES[ds]}
+            for i, ds in enumerate(datasets)]
+
+
+def _base(job_type: str, d: date, datasets: list[str], excluded: list[str]) -> dict[str, Any]:
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "job_id": None,  # 작업 생성 후 채움
+        "analysis_type": job_type,
+        "data_as_of": data_as_of(d),
+        "audience": "beginner",
+        "sources": _sources(d, datasets),
+        "license_scope": datasets,
+        "excluded_datasets": [{"dataset": ds, "reason": "이용 권한 미확인(외부 AI 전달 불가)"} for ds in excluded],
+        "disclosures": [],
+        "disclosures_note": "공시 수집·연결은 이후 단계 예정 — 공시를 언급하지 마세요",
+        "research_requests": [
+            ("원인을 설명하려면 신뢰할 수 있는 공개 출처(기사·공시·공식 발표)를 직접 확인하고 "
+             "URL·제목·발표일을 함께 쓰세요."),
+            "확인하지 못한 원인은 uncertainties 에 쓰세요.",
+        ],
+    }
+
+
+def build_market_summary(session: Session, d: date) -> Built:
+    rows = {m: _summary(session, d, m) for m in ("KOSPI", "KOSDAQ")}
+    if not any(rows.values()):
+        raise LookupError(f"{d} 시장 종합 분석 결과가 없습니다(analysis.market_summary 먼저 실행)")
+    datasets, excluded = _gate(session, [DS_PRICES], [DS_INDEX])
+    req = _base("market-summary", d, datasets, excluded)
+    inc_idx = DS_INDEX in datasets
+    req["subject"] = {"markets": [m for m, r in rows.items() if r]}
+    req["metrics"] = {"markets": {m: _compact_market(r.metrics, include_index=inc_idx) for m, r in rows.items() if r}}
+    req["states"] = {m: _states(r) for m, r in rows.items() if r}
+    comps = {}
+    for m in rows:
+        p = _prev_summary(session, d, m)
+        if p:
+            comps[m] = {"trade_date": p.trade_date.isoformat(), "breadth": p.metrics["breadth"],
+                        "index": p.metrics.get("index") if inc_idx else None,
+                        "trading_value_display": p.metrics["trading_value"]["total_display"]}
+    req["comparisons"] = {"prev_trading_day": comps}
+    return Built(req, datasets, excluded)
+
+
+def build_daily_story(session: Session, d: date) -> Built:
+    b = build_market_summary(session, d)
+    req = b.request
+    req["analysis_type"] = "daily-story"
+    all_row = _summary(session, d, "ALL")
+    macro = (all_row.metrics.get("macro") if all_row else None) or {}
+    datasets, excluded = list(b.datasets), list(b.excluded)
+    if macro:
+        if blocked(session, [DS_MACRO], "ai_transfer"):
+            excluded.append(DS_MACRO)
+        else:
+            datasets.append(DS_MACRO)
+            req["macro"] = macro
+    req["sources"] = _sources(d, datasets)
+    req["license_scope"] = datasets
+    req["excluded_datasets"] = [{"dataset": ds, "reason": "이용 권한 미확인(외부 AI 전달 불가)"} for ds in excluded]
+    return Built(req, datasets, excluded)
+
+
+def build_macro_analysis(session: Session, d: date) -> Built:
+    datasets, excluded = _gate(session, [DS_MACRO], [])
+    all_row = _summary(session, d, "ALL")
+    macro = (all_row.metrics.get("macro") if all_row else None) or {}
+    if not macro:
+        raise LookupError("저장된(검증된) 경제지표 값이 없습니다(ecos.verify_catalog → ecos.collect 먼저)")
+    series = {}
+    for key in macro:
+        cat = session.scalar(select(EconomicIndicatorCatalog).where(EconomicIndicatorCatalog.key == key))
+        if cat is None:
+            continue
+        vals = session.scalars(select(EconomicIndicatorValue).where(EconomicIndicatorValue.catalog_id == cat.id,
+                                                                    EconomicIndicatorValue.value.is_not(None))
+                               .order_by(EconomicIndicatorValue.period.desc()).limit(10))
+        series[key] = [{"period": v.period, "value": round(float(v.value), 4)} for v in vals]
+    req = _base("macro-analysis", d, datasets, excluded)
+    req["subject"] = {"indicators": list(macro)}
+    req["macro"] = macro
+    req["macro_series"] = series
+    return Built(req, datasets, excluded)
+
+
+BUILDERS: dict[str, Callable[[Session, date], Built]] = {
+    "market-summary": build_market_summary,
+    "daily-story": build_daily_story,
+    "macro-analysis": build_macro_analysis,
+}
+JOB_TYPE_LABELS = {
+    "market-summary": "시장 종합 해설",
+    "daily-story": "오늘의 금융 이야기",
+    "macro-analysis": "경제지표 해설",
+}

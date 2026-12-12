@@ -32,6 +32,15 @@
 - OpenClaw Gateway 는 인터넷에 노출하지 않는다(WireGuard 또는 인증된 HTTPS)
 - 검색엔진 색인 차단(`robots: noindex`) — 초기 비공개 서비스
 
+## 4-1. AI Worker·공개 화면 (v0.2)
+
+- Worker API(`/api/ai-worker/*`)는 `FINANCE_WORKER_TOKEN`(Bearer, `hmac.compare_digest`)으로만 인증하며 관리자 권한이 없다. 토큰 미설정 시 503. `python -m app.cli gen-secret` 으로 생성
+- Worker 설정 파일(`ai-worker/finance-ai-worker.env`)은 `.gitignore` 대상, 권한 600 권장
+- 허용된 AI 제공처(`allowed_ai_providers`, 기본 `openclaw`) 외의 응답은 거부 — 승인되지 않은 유료 API 로 자동 전환하지 않음
+- AI 입력 데이터는 `<finance_input_data>` 로 감싸 지시문이 아님을 명시하고, 응답의 지시문 흔적은 검증 오류로 보류
+- 공개 API 는 `public_web` 허용 데이터만 반환. 이야기 발행도 같은 조건이며 관리자도 우회할 수 없다
+- 공개 응답에 내부 오류·키·작업 정보는 포함하지 않는다
+
 ## 5. 기능 제한
 
 - KIS 주문·거래 API 는 구현하지 않으며 `/trading/` 경로를 코드에서 차단(테스트됨)

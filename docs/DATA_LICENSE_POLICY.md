@@ -13,15 +13,25 @@
 | 개인적 이용 | `personal_use` | 수집 자체 |
 | 장기 저장 | `long_term_storage` | NAS 장기 보관, 원본 보존 |
 | 데이터 가공 | `processing` | 분석 엔진 입력 |
-| 외부 AI 서비스 전달 | `ai_transfer` | v0.2 AI 요청 생성기 — `allowed`/`conditional` 만 포함 |
+| 외부 AI 서비스 전달 | `ai_transfer` | **구현(v0.2)** AI 요청 생성기 — `allowed`/`conditional` 만 포함. 필수 데이터셋이 미허용이면 작업 생성 거부 |
 | 제3자 제공 | `third_party` | 내보내기(exports) |
-| 공개 웹사이트 제공 | `public_web` | v0.2 공개 API/화면 — 미허용 데이터는 관리자 인증 화면에서만 |
+| 공개 웹사이트 제공 | `public_web` | **구현(v0.2)** 공개 API(`/api/public/*`)·화면과 이야기 발행 — 미허용 데이터는 관리자 인증 화면에서만. 조회할 때마다 다시 확인(권한을 되돌리면 즉시 비공개) |
 | 상업적 이용 | `commercial` | 유료화 시 |
 | 재배포 | `redistribution` | 원본·가공 데이터 배포 |
 
 ## 3. 등록된 데이터셋 (seed)
 
 `kis/domestic_quotes`, `kis/master_file`, `public_data/stock_price_info`, `public_data/krx_listed_info`, `dart/corp_code`, `dart/company`, `dart/disclosure_list`, `ecos/statistics` — 전부 `unverified` 로 시작한다.
+
+### v0.2 기능별 사용 데이터셋
+
+| 기능 | 데이터셋 |
+|---|---|
+| 일별 시세 기반 시장 종합(등락·거래대금·상위 종목) | `public_data/stock_price_info` |
+| 지수·휴장일·업종 | `kis/domestic_quotes` |
+| 거시 지표 | `ecos/statistics` |
+
+공개 홈·시장·거시 화면과 AI 작업은 위 데이터셋의 `public_web`/`ai_transfer` 를 각각 `allowed`(또는 `conditional`)로 바꾸기 전까지 “권한 확인 전” 안내만 표시한다.
 
 ## 4. 확인 시 참고 (사용자 직접 확인 필요)
 
