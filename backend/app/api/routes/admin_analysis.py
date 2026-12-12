@@ -19,7 +19,7 @@ from app.db.models import (
     Stock,
     SystemSetting,
 )
-from app.services import business_reports, financials, flows, hidden, leaders, market
+from app.services import backtest, business_reports, financials, flows, hidden, leaders, market
 
 router = APIRouter(prefix="/api/admin", tags=["admin-analysis"], dependencies=[Depends(require_admin)])
 
@@ -236,3 +236,38 @@ def hidden_version(body: HiddenVersionIn, db: Session = Depends(get_db), admin: 
     except ValueError as e:
         raise HTTPException(400, str(e)) from None
     return {"id": v.id, "version": v.version, "active": v.active}
+
+
+# ── 백테스트(v0.5) ────────────────────────────────────────────
+class BacktestIn(BaseModel):
+    kind: str
+    start: date
+    end: date
+    type: str | None = None
+    new_only: bool = False
+    top_n: int | None = None
+    period: int | None = None
+    horizons: list[int] | None = None
+
+
+@router.get("/backtests")
+def backtest_list(kind: str | None = None, db: Session = Depends(get_db)) -> dict:
+    return {"items": backtest.list_results(db, kind=kind), "kinds": backtest.KINDS, "hidden_types": hidden.TYPE_LABELS}
+
+
+@router.post("/backtests")
+def backtest_run(body: BacktestIn, db: Session = Depends(get_db), admin: str = Depends(require_admin)) -> dict:
+    try:
+        r = backtest.run_backtest(db, body.kind, body.model_dump(exclude={"kind"}), by=admin)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    return backtest.brief(r)
+
+
+@router.get("/backtests/{rid}")
+def backtest_detail(rid: int, horizon: int | None = None, order: str = Query("worst", pattern="^(worst|best)$"),
+                    db: Session = Depends(get_db)) -> dict:
+    d = backtest.detail(db, rid, horizon=horizon, order=order)
+    if d is None:
+        raise HTTPException(404, "백테스트 결과가 없습니다")
+    return d

@@ -1061,3 +1061,21 @@ class HiddenStockScore(Base):
     types: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
     new_types: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
     reasons: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+
+
+class BacktestResult(Base):
+    """알고리즘 백테스트 1회. 발견 당시 저장된 목록으로 이후 성과를 계산하며, 성공·실패 사례를 모두 items 에 남긴다."""
+
+    __tablename__ = "backtest_results"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(16))  # hidden | leaders | themes
+    params: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(String(12), default="done")  # done | failed
+    summary: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    items: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
+    notes: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    versions: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    datasets: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    created_by: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

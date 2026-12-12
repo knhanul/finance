@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.core.config import Settings
 from app.core.timeutil import today_kst
 from app.services import (
+    backtest,
     business_reports,
     daily_prices,
     economic,
@@ -254,6 +255,12 @@ def run_hidden(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
     return hidden.run_scan(ctx.session, _base_date(ctx, p), trigger_ai=p.get("trigger_ai", True) is not False)
 
 
+def run_backtest(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
+    params = {**p, "start": _date(p, "start"), "end": _date(p, "end", today_kst())}
+    r = backtest.run_backtest(ctx.session, p.get("kind") or "hidden", params, by="job")
+    return {"backtest_id": r.id, "signals": r.summary.get("signals"), "evaluated": r.summary.get("evaluated")}
+
+
 def run_ai_enqueue(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
     from app.ai import jobs as ai_jobs  # 순환 import 방지
 
@@ -316,5 +323,8 @@ REGISTRY: dict[str, JobSpec] = {s.job_type: s for s in [
             '{"trade_date": "YYYY-MM-DD"} 또는 {"start": "...", "end": "..."}(이력 일괄 계산)'),
     JobSpec("analysis.hidden", None, "숨은 상승주 탐색(유형별 조건·신규 발견)", run_hidden,
             '{"trade_date": "YYYY-MM-DD"} 또는 {"start": "...", "end": "..."}(이력 일괄, AI 작업 없음)'),
+    JobSpec("analysis.backtest", None, "분석 알고리즘 백테스트(발견 당시 목록 → 이후 5·20·60·120일 성과)",
+            run_backtest, '{"kind": "hidden|leaders|themes", "start": "...", "end": "...", "type": "steady", '
+            '"top_n": 20, "horizons": [5,20,60,120]}'),
     JobSpec("nas.sync", None, "원본 파일 NAS 동기화", run_nas_sync, '{"limit": 500}'),
 ]}
