@@ -16,9 +16,10 @@ from app.db.models import (
     InvestorFlowDaily,
     LeaderRun,
     MarketInvestorFlow,
+    Stock,
     SystemSetting,
 )
-from app.services import business_reports, flows, leaders, market
+from app.services import business_reports, financials, flows, leaders, market
 
 router = APIRouter(prefix="/api/admin", tags=["admin-analysis"], dependencies=[Depends(require_admin)])
 
@@ -177,3 +178,17 @@ def business_report_detail(report_id: int, db: Session = Depends(get_db)) -> dic
     if d is None:
         raise HTTPException(404, "사업보고서가 없습니다")
     return d
+
+
+# ── 재무(v0.5) ────────────────────────────────────────────────
+@router.get("/financials")
+def financials_overview(code: str | None = None, db: Session = Depends(get_db)) -> dict:
+    out: dict[str, Any] = {"coverage": financials.coverage(db), "company": None}
+    if code:
+        st = db.scalar(select(Stock).where(Stock.short_code == code.strip())
+                       .order_by(Stock.status != "listed").limit(1))
+        if st is None or st.company_id is None:
+            raise HTTPException(404, "기업이 연결된 종목이 없습니다")
+        out["company"] = {"code": st.short_code, "name": st.name,
+                          "financials": financials.company_financials(db, st.company_id)}
+    return out

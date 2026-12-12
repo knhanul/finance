@@ -149,6 +149,7 @@ DEFAULT_SCHEDULE: list[dict[str, Any]] = [
      "params": {"limit": 20}},
     {"id": "ai_theme_analysis", "time": "14:55", "days": "weekdays", "job_type": "ai.enqueue", "enabled": True,
      "params": {"job_type": "theme-analysis"}},
+    {"id": "dart_financials", "time": "21:00", "days": "weekdays", "job_type": "dart.financials", "enabled": True},
     {"id": "missing", "time": "23:30", "days": "daily", "job_type": "quality.missing_scan", "enabled": True},
     {"id": "nas", "time": "02:00", "days": "daily", "job_type": "nas.sync", "enabled": True,
      "params": {"limit": 20000}},

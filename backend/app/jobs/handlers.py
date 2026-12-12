@@ -15,6 +15,7 @@ from app.services import (
     business_reports,
     daily_prices,
     economic,
+    financials,
     flows,
     leaders,
     market,
@@ -200,6 +201,17 @@ def run_business_reports(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
         refresh=bool(p.get("refresh")), with_company=p.get("with_company", True) is not False)
 
 
+def run_financials(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
+    this_year = today_kst().year
+    years = [int(y) for y in p["years"]] if p.get("years") else [this_year - 1, this_year]
+    if any(not 2015 <= y <= this_year for y in years):
+        raise ValueError(f"years 는 2015~{this_year}")
+    limit = int(p["limit"]) if p.get("limit") is not None else None
+    return financials.collect_financials(ctx.session, ctx.provider("dart"), years=years,
+                                         reprt_codes=p.get("reprt_codes") or None, codes=p.get("codes") or None,
+                                         limit=limit, with_cashflow=bool(p.get("with_cashflow")))
+
+
 def run_business_reparse(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
     archive = LocalRawArchive(ctx.settings, ctx.session_factory)
     ids = [int(x) for x in p["ids"]] if p.get("ids") else None
@@ -277,6 +289,9 @@ REGISTRY: dict[str, JobSpec] = {s.job_type: s for s in [
             run_business_reports,
             '{"limit": 100} 또는 {"codes": ["005930"]}, "refresh": false, "with_company": true '
             '(최근 330일 안 보고서가 있으면 건너뜀)'),
+    JobSpec("dart.financials", "dart", "재무 주요계정 수집(다중회사 100개사/호출, 연결·별도)", run_financials,
+            '{"years": [2025, 2026], "reprt_codes": ["11011","11013","11012","11014"], "codes": ["005930"], '
+            '"with_cashflow": false} (생략 시 작년·올해 전체 보고서)'),
     JobSpec("dart.business_reports_reparse", None, "보관 원본으로 사업보고서 다시 추출(API 호출 없음)",
             run_business_reparse, '{} (파서 버전이 다른 것만) 또는 {"all": true} 또는 {"ids": [1,2]}'),
     JobSpec("themes.rule_classify", None, "사업보고서 키워드로 테마 연결 제안 만들기(검토 대기)",

@@ -13,6 +13,7 @@ const NAV = [
   { href: "/admin/market", label: "시장 분석" },
   { href: "/admin/leaders", label: "주도주·수급" },
   { href: "/admin/business-reports", label: "사업보고서" },
+  { href: "/admin/financials", label: "재무" },
   { href: "/admin/themes", label: "테마" },
   { href: "/admin/theme-review", label: "테마 검토" },
   { href: "/admin/theme-scores", label: "테마 온도" },

@@ -1001,3 +1001,31 @@ class ThemeLifecycleHistory(Base):
     score: Mapped[float | None] = mapped_column(Float)
     detail: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class FinancialStatement(Base):
+    """OpenDART 정기보고서 재무 주요계정(보고서 1건 × 연결/별도). 정정되면 접수번호가 다른 행을 새로 남긴다.
+
+    accounts: {표준키: {"name", "amount"(당기), "cum"(당기 누적), "prev"(전기), "sj"}} — 원 단위 정수.
+    시점 기준 분석은 rcept_date(접수일) ≤ 기준일인 행만 쓴다(정정 전 시점에 정정 수치를 쓰지 않기 위함).
+    """
+
+    __tablename__ = "financial_statements"
+    __table_args__ = (UniqueConstraint("company_id", "bsns_year", "reprt_code", "fs_div", "rcept_no"),
+                      Index("ix_fin_company_period", "company_id", "bsns_year", "reprt_code"),
+                      Index("ix_fin_rcept_date", "rcept_date"))
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"))
+    corp_code: Mapped[str] = mapped_column(String(8))
+    bsns_year: Mapped[int] = mapped_column(Integer)
+    reprt_code: Mapped[str] = mapped_column(String(5))  # 11013 Q1 | 11012 반기 | 11014 Q3 | 11011 사업
+    quarter: Mapped[int] = mapped_column(Integer)  # 1~4 (사업보고서 = 4)
+    fs_div: Mapped[str] = mapped_column(String(3))  # CFS 연결 | OFS 별도
+    rcept_no: Mapped[str] = mapped_column(String(20))
+    rcept_date: Mapped[date] = mapped_column(Date)
+    period_end: Mapped[date | None] = mapped_column(Date)
+    currency: Mapped[str | None] = mapped_column(String(8))
+    accounts: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    source: Mapped[str] = mapped_column(String(16), default="multi_acnt")  # multi_acnt | full
+    collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

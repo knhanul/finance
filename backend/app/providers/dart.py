@@ -5,7 +5,8 @@
   - company.json       기업개황
   - list.json          공시검색
   - document.xml       공시서류원본파일(ZIP 안의 {rcept_no}.xml 등) — v0.4 사업보고서 분석
-  - fnlttSinglAcnt.json 단일회사 주요계정 (v0.5 기업 분석에서 사용 예정)
+  - fnlttMultiAcnt.json  다중회사 주요계정(최대 100개사) — v0.5 재무 수집
+  - fnlttSinglAcntAll.json 단일회사 전체 재무제표(현금흐름표 포함) — v0.5 선택 수집
 
 ⚠ 이 개발 세션에서는 opendart.fss.or.kr 접근이 차단되어 실제 응답을 확인하지 못했다.
    엔드포인트·상태코드는 OpenDART 개발가이드(개발 당시 알려진 명세) 기반이며 실제 키로 검증해야 한다.
@@ -164,14 +165,44 @@ class DartProvider(BaseProvider):
                                        request_meta={"rcept_no": rcept_no}))
         return content, sid
 
+    def multi_accounts(self, corp_codes: list[str], bsns_year: int, reprt_code: str) -> list[dict[str, Any]]:
+        """다중회사 주요계정. reprt_code: 11013 1분기, 11012 반기, 11014 3분기, 11011 사업보고서.
+
+        한 응답에 연결(CFS)·별도(OFS) 행이 함께 온다. 자료가 없으면 빈 목록.
+        """
+        if not 1 <= len(corp_codes) <= 100:
+            raise ValueError("corp_codes 는 1~100개")
+        params = {"corp_code": ",".join(corp_codes), "bsns_year": str(bsns_year), "reprt_code": reprt_code}
+        try:
+            data, raw = self.get_json("fnlttMultiAcnt.json", params)
+        except NoDataError:
+            return []
+        self.save_raw(RawPayload("financial_multi", raw, "application/json",
+                                 request_meta={"bsns_year": bsns_year, "reprt_code": reprt_code,
+                                               "corp_count": len(corp_codes)}))
+        return list(data.get("list") or [])
+
+    def full_statements(self, corp_code: str, bsns_year: int, reprt_code: str, fs_div: str = "CFS"
+                        ) -> list[dict[str, Any]]:
+        """단일회사 전체 재무제표(재무상태표·손익·현금흐름 등). fs_div: CFS 연결 | OFS 별도."""
+        params = {"corp_code": corp_code, "bsns_year": str(bsns_year), "reprt_code": reprt_code, "fs_div": fs_div}
+        try:
+            data, raw = self.get_json("fnlttSinglAcntAll.json", params)
+        except NoDataError:
+            return []
+        self.save_raw(RawPayload("financial_full", raw, "application/json", request_meta=params))
+        return list(data.get("list") or [])
+
     def capabilities(self) -> list[Capability]:
         return [
             Capability("corp_code", "고유번호", "corpCode.xml", True, "ZIP/XML 전체 목록"),
             Capability("company", "기업개황", "company.json", True),
             Capability("disclosure_list", "공시검색", "list.json", True, "page_count 최대 100"),
             Capability("document", "공시서류원본파일", "document.xml", True, "ZIP, v0.4(실호출 미확인)"),
-            Capability("single_account", "단일회사 주요계정", "fnlttSinglAcnt.json", False, "v0.5 예정"),
-            Capability("full_statements", "단일회사 전체 재무제표", "fnlttSinglAcntAll.json", False, "v0.5 예정"),
+            Capability("multi_account", "다중회사 주요계정", "fnlttMultiAcnt.json", True,
+                       "100개사/호출, v0.5(실호출 미확인)"),
+            Capability("full_statements", "단일회사 전체 재무제표", "fnlttSinglAcntAll.json", True,
+                       "현금흐름 계정, v0.5(실호출 미확인)"),
             Capability("xbrl", "재무제표 원본/XBRL", "fnlttXbrl.xml", False, "v0.5 예정"),
             Capability("major_reports", "주요사항보고서", "(DS005 계열)", False, "v0.4 예정"),
         ]
