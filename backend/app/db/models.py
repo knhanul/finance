@@ -764,3 +764,46 @@ class LeaderEvent(Base):
     detail: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
     ai_job_id: Mapped[int | None] = mapped_column(BigInteger)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# ════════════════════════════════════════════════════════════
+# v0.4 사업보고서 분석
+# ════════════════════════════════════════════════════════════
+
+
+class BusinessReport(Base):
+    """OpenDART 사업보고서 1건(최종 정정본). 원본 ZIP 은 storage_objects 에 보관하고 추출 결과만 여기 둔다."""
+
+    __tablename__ = "business_reports"
+    __table_args__ = (UniqueConstraint("rcept_no"), Index("ix_business_reports_company", "company_id", "rcept_date"))
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"))
+    corp_code: Mapped[str] = mapped_column(String(8))
+    rcept_no: Mapped[str] = mapped_column(String(20))
+    report_name: Mapped[str] = mapped_column(String(300))
+    period_end: Mapped[date | None] = mapped_column(Date)  # 보고서명 "(2025.12)" 에서 읽은 사업연도 말
+    rcept_date: Mapped[date] = mapped_column(Date)
+    storage_object_id: Mapped[int | None] = mapped_column(ForeignKey("storage_objects.id", ondelete="SET NULL"))
+    # fetched | parsed | partial | failed
+    status: Mapped[str] = mapped_column(String(16), default="fetched")
+    parser_version: Mapped[str | None] = mapped_column(String(16))
+    sections_found: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    meta: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")  # 파일 목록·인코딩 등
+    error: Mapped[str | None] = mapped_column(Text)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    parsed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class BusinessReportSection(Base):
+    """사업보고서에서 규칙으로 추출한 항목 텍스트(사업의 개요·주요 제품·매출·원재료 등)."""
+
+    __tablename__ = "business_report_sections"
+
+    report_id: Mapped[int] = mapped_column(ForeignKey("business_reports.id", ondelete="CASCADE"),
+                                           primary_key=True)
+    section_key: Mapped[str] = mapped_column(String(32), primary_key=True)
+    source_titles: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    text: Mapped[str] = mapped_column(Text)
+    char_count: Mapped[int] = mapped_column(Integer)
+    truncated: Mapped[bool] = mapped_column(Boolean, default=False)

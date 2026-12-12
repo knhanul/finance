@@ -12,6 +12,7 @@ const NAV = [
   { href: "/admin/stocks", label: "종목 마스터" },
   { href: "/admin/market", label: "시장 분석" },
   { href: "/admin/leaders", label: "주도주·수급" },
+  { href: "/admin/business-reports", label: "사업보고서" },
   { href: "/admin/ai", label: "AI 작업" },
   { href: "/admin/stories", label: "콘텐츠 발행" },
   { href: "/admin/licenses", label: "데이터 이용 권한" },

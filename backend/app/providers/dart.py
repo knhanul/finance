@@ -4,6 +4,7 @@
   - corpCode.xml       고유번호 전체(ZIP 안의 CORPCODE.xml)
   - company.json       기업개황
   - list.json          공시검색
+  - document.xml       공시서류원본파일(ZIP 안의 {rcept_no}.xml 등) — v0.4 사업보고서 분석
   - fnlttSinglAcnt.json 단일회사 주요계정 (v0.5 기업 분석에서 사용 예정)
 
 ⚠ 이 개발 세션에서는 opendart.fss.or.kr 접근이 차단되어 실제 응답을 확인하지 못했다.
@@ -140,12 +141,35 @@ class DartProvider(BaseProvider):
             page += 1
         return out
 
+    def business_reports(self, corp_code: str, begin: date, end: date) -> list[dict[str, Any]]:
+        """정기공시 중 사업보고서(A001), 정정 시 최종본만. corp_code 지정 시 기간 제한이 완화된다(공식 안내)."""
+        return self.disclosures(begin, end, corp_code=corp_code, pblntf_ty="A", pblntf_detail_ty="A001",
+                                last_reprt_at="Y")
+
+    def document(self, rcept_no: str, *, as_of: date | None = None) -> tuple[bytes, int | None]:
+        """공시서류 원본 ZIP. 원본은 보관소에 저장하고 (ZIP 바이트, storage_object_id)를 돌려준다."""
+
+        def parse(resp: httpx.Response) -> bytes:
+            if resp.status_code != 200:
+                raise self.http_error(resp)
+            content = resp.content
+            if content[:2] != b"PK":
+                status, msg = _parse_status(content)
+                raise self._classify(status or "unknown", msg or "ZIP 이 아닌 응답")
+            return content
+
+        content = self.call("GET", f"{BASE_URL}/document.xml", endpoint="document.xml", parse=parse,
+                            params={"crtfc_key": self._key(), "rcept_no": rcept_no}, use_cache=False)
+        sid = self.save_raw(RawPayload("document", content, "application/zip", as_of=as_of,
+                                       request_meta={"rcept_no": rcept_no}))
+        return content, sid
+
     def capabilities(self) -> list[Capability]:
         return [
             Capability("corp_code", "고유번호", "corpCode.xml", True, "ZIP/XML 전체 목록"),
             Capability("company", "기업개황", "company.json", True),
             Capability("disclosure_list", "공시검색", "list.json", True, "page_count 최대 100"),
-            Capability("document", "공시서류원본파일", "document.xml", False, "v0.4 예정"),
+            Capability("document", "공시서류원본파일", "document.xml", True, "ZIP, v0.4(실호출 미확인)"),
             Capability("single_account", "단일회사 주요계정", "fnlttSinglAcnt.json", False, "v0.5 예정"),
             Capability("full_statements", "단일회사 전체 재무제표", "fnlttSinglAcntAll.json", False, "v0.5 예정"),
             Capability("xbrl", "재무제표 원본/XBRL", "fnlttXbrl.xml", False, "v0.5 예정"),

@@ -140,13 +140,22 @@ erDiagram
 | `leader_scores` | 종목별 점수·지표 구성·적용 가중치·확보율·전체/시장/규모별 순위·라벨. PK (trade_date, period, stock_id) |
 | `leader_events` | 신규·강화·약화·후보·이탈·교체 사건. 유니크(trade_date, period, event_type, stock_id, NULLS NOT DISTINCT) |
 
+### 사업보고서 (v0.4①, 마이그레이션 0005)
+
+| 테이블 | 설명 |
+|---|---|
+| `business_reports` | 기업별 사업보고서(최종 정정본) 1건: 접수번호(유니크)·보고서명·사업연도 말·접수일·원본 ZIP(`storage_object_id`)·상태(parsed/partial/failed)·파서 버전·추출 항목·오류 |
+| `business_report_sections` | 규칙 추출 항목 텍스트. PK (report_id, section_key). 키: business_full, overview, products, raw_materials, sales, contracts_rnd, risk, other_reference, affiliates, investments, new_business |
+
+기업개황(`company.json`)은 `companies`(업종코드·대표자·설립일·결산월·홈페이지·법인등록번호)와 `companies.profile.dart` 에 반영한다.
+
 ### 계획 (요구사항 8.3 기준, 구현 단계)
 
 | 그룹 | 테이블 | 단계 |
 |---|---|---|
 | 시세·수급 | `stock_prices_minute`, `stock_price_snapshots`, `sector_indices`, `program_trading`, `short_selling` | 이후(장중 수집과 함께) |
 | 기업 | `industry_classifications`, `listing_history`, `corporate_actions` | v0.2–v0.5 |
-| 공시·재무 | `disclosures`, `disclosure_documents`, `disclosure_revisions`, `financial_statements`, `financial_metrics`, `dividends`, `shareholder_history`, `company_business_profiles`, `company_relationships` | v0.4–v0.5 |
+| 공시·재무 | `disclosures`, `disclosure_documents`, `disclosure_revisions`, `financial_statements`, `financial_metrics`, `dividends`, `shareholder_history`, `company_relationships` | v0.4–v0.5 |
 | 거시 | `economic_calendar`, `exchange_rates`, `interest_rates`(카탈로그 뷰로 대체 검토) | v0.2 |
 | 테마·분석 | `themes`, `theme_relationships`, `theme_stocks`, `theme_membership_history`, `theme_evidence`, `theme_candidates`, `theme_scores`, `theme_lifecycle_history`, `hidden_stock_scores`, `market_snapshots`, `backtest_results` | v0.3–v0.5 |
 | 사용자 | `users`, `watchlists` | v0.7 (v0.1은 단일 관리자 계정을 .env 로 관리) |

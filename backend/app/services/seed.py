@@ -17,6 +17,7 @@ LICENSE_DATASETS: list[tuple[str, str, str, str]] = [
     ("dart", "corp_code", "OpenDART 고유번호", "https://opendart.fss.or.kr/"),
     ("dart", "company", "OpenDART 기업개황", "https://opendart.fss.or.kr/"),
     ("dart", "disclosure_list", "OpenDART 공시검색", "https://opendart.fss.or.kr/"),
+    ("dart", "document", "OpenDART 공시서류원본(사업보고서 추출 내용)", "https://opendart.fss.or.kr/"),
     ("ecos", "statistics", "한국은행 ECOS 통계", "https://ecos.bok.or.kr/api/"),
 ]
 

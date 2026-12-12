@@ -1,4 +1,4 @@
-"""관리자 API — v0.3 투자자 수급·주도주(가중치 버전 관리 포함)."""
+"""관리자 API — v0.3 투자자 수급·주도주(가중치 버전 관리 포함), v0.4 사업보고서."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from app.db.models import (
     MarketInvestorFlow,
     SystemSetting,
 )
-from app.services import flows, leaders, market
+from app.services import business_reports, flows, leaders, market
 
 router = APIRouter(prefix="/api/admin", tags=["admin-analysis"], dependencies=[Depends(require_admin)])
 
@@ -160,3 +160,20 @@ def flows_unit(body: UnitIn, db: Session = Depends(get_db), admin: str = Depends
             row.value = value
     db.commit()
     return flows.value_unit(db)
+
+
+# ── 사업보고서(v0.4) ──────────────────────────────────────────
+@router.get("/business-reports")
+def business_report_list(q: str | None = None, status: str | None = None,
+                         limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
+                         db: Session = Depends(get_db)) -> dict:
+    return {"coverage": business_reports.coverage(db),
+            **business_reports.list_reports(db, q=q, status=status, limit=limit, offset=offset)}
+
+
+@router.get("/business-reports/{report_id}")
+def business_report_detail(report_id: int, db: Session = Depends(get_db)) -> dict:
+    d = business_reports.report_detail(db, report_id)
+    if d is None:
+        raise HTTPException(404, "사업보고서가 없습니다")
+    return d

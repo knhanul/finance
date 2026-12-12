@@ -40,7 +40,8 @@
 | 공매도 | KIS `daily-short-sale` FHPST04830000 | 공공데이터 주식대차정보 | 이후 |
 | 순위(등락률·거래량·시총) | KIS `ranking/fluctuation` FHPST01700000, `volume-rank` FHPST01710000, `ranking/market-cap` FHPST01740000 | 자체 계산 | 자체 계산으로 대체(v0.3) |
 | 멀티종목 시세 | KIS `intstock-multprice` FHKST11300006 | — | 이후(장중 주도주 분석과 함께) |
-| 기업개황 | OpenDART `company.json` | 공공데이터 기업기본정보 | Provider ✅ / 저장 v0.4 |
+| 기업개황 | OpenDART `company.json` | 공공데이터 기업기본정보 | ✅ 저장 v0.4①(companies, Mock 테스트) |
+| 사업보고서 원본 | OpenDART `list.json`(A001, 최종본) + `document.xml` | — | ✅ 수집·항목 추출 v0.4①(Mock 테스트, 실제 원본 구조 미확인) |
 | 공시 목록 | OpenDART `list.json` | KIS 시황/공시 제목 FHKST01011800 | Provider ✅ / 저장 v0.4 |
 | 재무제표 | OpenDART `fnlttSinglAcnt(All)`, XBRL | 공공데이터 기업 재무정보 | v0.5 |
 | 금리·환율·물가·통화·심리 | ECOS `StatisticSearch` | — | Provider ✅, 카탈로그 12개(코드 검증 전) |
@@ -67,6 +68,7 @@
 - [ ] 공공데이터 개발계정/운영계정 트래픽 한도
 - [ ] KIS 기간별시세 과거 제공 범위, `mod_yn`·`flng_cls_code` 의미
 - [ ] KIS 지수 `acml_tr_pbmn`(거래대금) 단위 — 확인 전까지 `trading_value_raw` 로만 저장
+- [ ] OpenDART `document.xml` 실제 ZIP 구성·인코딩·제목 표기(SECTION/TITLE) — 파서 `br-1` 검증, 연도별 형식 차이
 - [ ] KIS 투자자 매매동향 순매수 대금(`*_ntby_tr_pbmn`) 단위 — 자동 판정 후 관리자 확정, 시장별 응답이 여러 일자를 주는지
 - [ ] KIS 종목별 투자자 매매동향 1회 응답 일수·연속조회 동작, 모의투자 지원 여부
 - [ ] KIS 업종 마스터 코드와 종목 마스터 업종 분류 코드의 대응 관계

@@ -11,9 +11,9 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings
 from app.core.timeutil import today_kst
-from app.services import daily_prices, economic, flows, leaders, market, stock_master
+from app.services import business_reports, daily_prices, economic, flows, leaders, market, stock_master
 from app.services.provider_runtime import build_provider
-from app.storage.archive import sync_pending_to_nas
+from app.storage.archive import LocalRawArchive, sync_pending_to_nas
 
 
 @dataclass
@@ -180,6 +180,22 @@ def run_leaders(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
     return leaders.compute_leaders(ctx.session, _base_date(ctx, p), periods=periods)
 
 
+def run_business_reports(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
+    limit = int(p["limit"]) if p.get("limit") is not None else None
+    if limit is not None and not 1 <= limit <= 5000:
+        raise ValueError("limit 는 1~5000")
+    return business_reports.collect_business_reports(
+        ctx.session, ctx.provider("dart"), codes=p.get("codes") or None, limit=limit,
+        refresh=bool(p.get("refresh")), with_company=p.get("with_company", True) is not False)
+
+
+def run_business_reparse(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
+    archive = LocalRawArchive(ctx.settings, ctx.session_factory)
+    ids = [int(x) for x in p["ids"]] if p.get("ids") else None
+    return business_reports.reparse_reports(ctx.session, archive.read, ids=ids,
+                                            only_outdated=not bool(p.get("all")))
+
+
 def run_ai_enqueue(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
     from app.ai import jobs as ai_jobs  # 순환 import 방지
 
@@ -222,5 +238,11 @@ REGISTRY: dict[str, JobSpec] = {s.job_type: s for s in [
             '{"start": "...", "end": "...", "universe_size": 300} 또는 {"codes": ["005930"]}'),
     JobSpec("analysis.leaders", None, "주도주 점수·순위·사건 계산", run_leaders,
             '{"trade_date": "YYYY-MM-DD", "periods": [5,20]} 또는 {"start": "...", "end": "..."}(이력 일괄 계산)'),
+    JobSpec("dart.business_reports", "dart", "사업보고서 원본 수집·사업 내용 추출(기업개황 갱신 포함)",
+            run_business_reports,
+            '{"limit": 100} 또는 {"codes": ["005930"]}, "refresh": false, "with_company": true '
+            '(최근 330일 안 보고서가 있으면 건너뜀)'),
+    JobSpec("dart.business_reports_reparse", None, "보관 원본으로 사업보고서 다시 추출(API 호출 없음)",
+            run_business_reparse, '{} (파서 버전이 다른 것만) 또는 {"all": true} 또는 {"ids": [1,2]}'),
     JobSpec("nas.sync", None, "원본 파일 NAS 동기화", run_nas_sync, '{"limit": 500}'),
 ]}
