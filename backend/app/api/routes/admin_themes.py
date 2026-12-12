@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_db, require_admin
 from app.db.models import Stock, Theme, ThemeCandidate, ThemeLinkSuggestion, ThemeRelationship
-from app.services import market, theme_classify, theme_discovery
+from app.services import market, theme_classify, theme_discovery, theme_scores
 from app.services import themes as th
 
 router = APIRouter(prefix="/api/admin/themes", tags=["admin-themes"], dependencies=[Depends(require_admin)])
@@ -219,6 +219,42 @@ def run_action(body: RunIn, db: Session = Depends(get_db), admin: str = Depends(
     except (ValueError, LookupError) as e:
         raise HTTPException(400, str(e)) from None
     raise HTTPException(400, "action 은 rule_classify·ai_classify·discover")
+
+
+class ScoreRunIn(BaseModel):
+    trade_date: date | None = None
+
+
+class ScoreVersionIn(BaseModel):
+    params: dict[str, Any]
+    note: str | None = None
+    activate: bool = True
+
+
+@router.get("/scores")
+def scores(trade_date: date | None = None, db: Session = Depends(get_db)) -> dict:
+    return {"overview": theme_scores.themes_overview(db, trade_date, top=30),
+            "versions": theme_scores.list_versions(db), "labels": theme_scores.labels()}
+
+
+@router.post("/scores/compute")
+def compute_scores(body: ScoreRunIn, db: Session = Depends(get_db)) -> dict:
+    d = body.trade_date or market.latest_price_date(db)
+    if d is None:
+        raise HTTPException(404, "저장된 시세가 없습니다")
+    try:
+        return theme_scores.compute_theme_scores(db, d)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from None
+
+
+@router.post("/scores/versions")
+def score_version(body: ScoreVersionIn, db: Session = Depends(get_db), admin: str = Depends(require_admin)) -> dict:
+    try:
+        v = theme_scores.create_version(db, body.params, note=body.note, by=admin, activate=body.activate)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    return {"id": v.id, "version": v.version, "active": v.active}
 
 
 @router.post("")

@@ -21,6 +21,7 @@ from app.services import (
     stock_master,
     theme_classify,
     theme_discovery,
+    theme_scores,
 )
 from app.services.provider_runtime import build_provider
 from app.storage.archive import LocalRawArchive, sync_pending_to_nas
@@ -220,6 +221,16 @@ def run_theme_discover(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
     return theme_discovery.discover(ctx.session, _base_date(ctx, p), trigger_ai=p.get("trigger_ai", True) is not False)
 
 
+def run_theme_scores(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
+    if p.get("start"):
+        start, end = _date(p, "start"), _date(p, "end", today_kst())
+        days = daily_prices.stored_price_dates(ctx.session, start, end)
+        out = [theme_scores.compute_theme_scores(ctx.session, d) for d in days]
+        return {"days": len(out), "first": days[0].isoformat() if days else None,
+                "last": days[-1].isoformat() if days else None}
+    return theme_scores.compute_theme_scores(ctx.session, _base_date(ctx, p))
+
+
 def run_ai_enqueue(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
     from app.ai import jobs as ai_jobs  # 순환 import 방지
 
@@ -254,8 +265,8 @@ REGISTRY: dict[str, JobSpec] = {s.job_type: s for s in [
     JobSpec("analysis.market_summary", None, "시장 종합 분석 계산", run_market_summary,
             '{"trade_date": "YYYY-MM-DD"} (생략 시 최신 시세일)'),
     JobSpec("ai.enqueue", None, "AI 해설 작업 생성(권한 확인 후)", run_ai_enqueue,
-            '{"job_type": "daily-story|market-summary|macro-analysis|market-leaders", "trade_date": "...", '
-            '"force": false}'),
+            '{"job_type": "daily-story|market-summary|macro-analysis|market-leaders|theme-analysis", '
+            '"trade_date": "...", "force": false}'),
     JobSpec("kis.market_flows", "kis", "시장별 투자자 매매동향(KIS, 코스피·코스닥)", run_kis_market_flows,
             '{"base_date": "YYYY-MM-DD"} (생략 시 오늘)'),
     JobSpec("kis.investor_flows", "kis", "종목별 투자자 매매동향(KIS, 거래대금 상위 종목)", run_kis_stock_flows,
@@ -275,5 +286,7 @@ REGISTRY: dict[str, JobSpec] = {s.job_type: s for s in [
             '{"limit": 20} 또는 {"codes": ["005930"]}'),
     JobSpec("themes.discover", None, "시장 동반 움직임으로 신규 테마 후보 찾기(+AI 공통점 조사)", run_theme_discover,
             '{"trade_date": "YYYY-MM-DD", "trigger_ai": true} (생략 시 최신 시세일)'),
+    JobSpec("themes.scores", None, "테마 관심도(온도)·생애주기 계산", run_theme_scores,
+            '{"trade_date": "YYYY-MM-DD"} 또는 {"start": "...", "end": "..."}(이력 일괄 계산)'),
     JobSpec("nas.sync", None, "원본 파일 NAS 동기화", run_nas_sync, '{"limit": 500}'),
 ]}

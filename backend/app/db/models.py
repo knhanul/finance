@@ -963,3 +963,41 @@ class ThemeCandidate(Base):
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     review_note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ThemeScore(Base):
+    """테마 관심도(테마 온도) 일별 결과. 확보되지 않은 지표는 빼고 재정규화하며 확보율을 남긴다."""
+
+    __tablename__ = "theme_scores"
+    __table_args__ = (Index("ix_theme_scores_date", "trade_date"),)
+
+    theme_id: Mapped[int] = mapped_column(ForeignKey("themes.id", ondelete="CASCADE"), primary_key=True)
+    trade_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    period: Mapped[int] = mapped_column(Integer)
+    algorithm_version_id: Mapped[int] = mapped_column(ForeignKey("analysis_algorithm_versions.id"))
+    score: Mapped[float | None] = mapped_column(Float)
+    coverage_pct: Mapped[float] = mapped_column(Float)
+    rank: Mapped[int | None] = mapped_column(Integer)
+    components: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    applied_weights: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    metrics: Mapped[dict[str, Any]] = mapped_column(JSONB)  # 평균 수익률·거래대금 비율·상승 비율·구성 종목 등
+    member_count: Mapped[int] = mapped_column(Integer)
+    lifecycle_state: Mapped[str | None] = mapped_column(String(24))
+    datasets: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ThemeLifecycleHistory(Base):
+    """테마 생애주기 상태 변화(신규 등장·관심 증가·확산·강세 유지·집중 상승·둔화·관심 감소·소멸·재부상)."""
+
+    __tablename__ = "theme_lifecycle_history"
+    __table_args__ = (UniqueConstraint("theme_id", "trade_date"), Index("ix_theme_lifecycle_date", "trade_date"))
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    theme_id: Mapped[int] = mapped_column(ForeignKey("themes.id", ondelete="CASCADE"))
+    trade_date: Mapped[date] = mapped_column(Date)
+    from_state: Mapped[str | None] = mapped_column(String(24))
+    to_state: Mapped[str | None] = mapped_column(String(24))
+    score: Mapped[float | None] = mapped_column(Float)
+    detail: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
