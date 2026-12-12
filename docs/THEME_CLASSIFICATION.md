@@ -1,4 +1,6 @@
-# 테마 분류 (v0.4 구현 예정)
+# 테마 분류 (v0.4 구현)
+
+> 구현된 규칙·수치는 [ANALYSIS_ALGORITHMS.md](ANALYSIS_ALGORITHMS.md)의 v0.4 절, 테이블은 [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md)가 기준이다. 아래는 설계 개요다. 정보 기반 탐지(공시·웹 조사)는 아직 구현되지 않았다.
 
 ## 데이터 모델 요약
 

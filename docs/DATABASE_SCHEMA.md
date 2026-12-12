@@ -159,6 +159,20 @@ erDiagram
 | `theme_membership_history` | 구성 변경 이력(연결·수정·검증·해제·병합/분리 이동), 전/후 값·사유·작업자 |
 | `theme_evidence` | 연결 근거(사업보고서·공시·뉴스·관리자 메모). 사업보고서 근거는 저장된 원문에 있는 문장만, 접수번호·항목·원문 링크 기록 |
 
+### 테마 자동 분류·발견 (v0.4③, 마이그레이션 0007)
+
+| 테이블 | 설명 |
+|---|---|
+| `theme_link_suggestions` | 테마–종목 연결 제안: 출처(rule·ai), 관계 유형, 규칙 일치 점수 또는 AI 신뢰도, 근거(보고서 id·항목·인용), 접수번호, AI 작업 id, 상태(pending·accepted·rejected·superseded), 검토자 |
+| `theme_candidates` | 신규 테마 후보: 출처(market·ai_report·admin), 탐지일, 제안 이름·설명·상위 테마·키워드, 구성 종목·통계(JSON), 근거, 중복 판정용 서명, AI 조사 결과, 상태(pending·approved·rejected), 편입 테마 id |
+
+### 테마 온도·생애주기 (v0.4④, 마이그레이션 0008)
+
+| 테이블 | 설명 |
+|---|---|
+| `theme_scores` | 테마별 일별 온도. PK (theme_id, trade_date). 기간·알고리즘 버전·점수·확보율·순위·지표 백분위·적용 가중치·원지표(평균 수익률·거래대금 비율·상승 비율·구성 종목 최대 50개)·구성 종목 수·생애주기·사용 데이터셋 |
+| `theme_lifecycle_history` | 생애주기 변화(이전→이후 상태, 점수, 상세). 유니크 (theme_id, trade_date) |
+
 ### 계획 (요구사항 8.3 기준, 구현 단계)
 
 | 그룹 | 테이블 | 단계 |
@@ -167,7 +181,7 @@ erDiagram
 | 기업 | `industry_classifications`, `listing_history`, `corporate_actions` | v0.2–v0.5 |
 | 공시·재무 | `disclosures`, `disclosure_documents`, `disclosure_revisions`, `financial_statements`, `financial_metrics`, `dividends`, `shareholder_history`, `company_relationships` | v0.4–v0.5 |
 | 거시 | `economic_calendar`, `exchange_rates`, `interest_rates`(카탈로그 뷰로 대체 검토) | v0.2 |
-| 테마·분석 | `theme_candidates`, `theme_scores`, `theme_lifecycle_history`, `hidden_stock_scores`, `market_snapshots`, `backtest_results` | v0.3–v0.5 |
+| 테마·분석 | `hidden_stock_scores`, `market_snapshots`, `backtest_results` | v0.3–v0.5 |
 | 사용자 | `users`, `watchlists` | v0.7 (v0.1은 단일 관리자 계정을 .env 로 관리) |
 
 ## 3. 설계 결정
