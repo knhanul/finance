@@ -203,6 +203,32 @@ export function StockView() {
           </section>
 
           <section>
+            <H2 aside={<Link href={`/graph?center=stock:${d.stock.code}`} className="text-accent hover:underline">관계도에서 보기 →</Link>}>기업 관계</H2>
+            {(d.relations ?? []).length === 0 ? <Empty>승인된 기업 관계가 없습니다.</Empty> : (
+              <ul className="divide-y divide-line/60 text-sm">
+                {(d.relations ?? []).map((r) => (
+                  <li key={r.id} className="py-2">
+                    <p>
+                      <span className="mr-2 rounded bg-line/50 px-1.5 py-0.5 text-xs">{r.label}</span>
+                      {r.direction === "out" ? "→ " : "← "}
+                      {r.other.code ? <Link href={`/stocks/${r.other.code}`} className="hover:underline">{r.other.name}</Link> : r.other.name}
+                      <span className="ml-1 text-xs text-muted">{r.direction === "out" ? "(이 회사 보고서·확인 기준)" : "(상대 회사 기준)"}</span>
+                    </p>
+                    {r.evidence.map((ev, j) => (
+                      <p key={j} className="mt-1 text-xs leading-5 text-muted">
+                        {ev.source_type === "business_report" ? (
+                          <>{ev.excerpt ? `“${ev.excerpt}” ` : ev.excerpt_hidden ? "원문 문장은 데이터 이용 권한 확인 후 공개 · " : ""}
+                            {ev.rcept_no && <a href={`https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${ev.rcept_no}`} target="_blank" rel="noreferrer" className="underline hover:text-ink">{ev.report_name ?? "사업보고서"}</a>}</>
+                        ) : <>관리자 확인: {ev.excerpt}</>}
+                      </p>
+                    ))}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section>
             <H2 aside={d.report ? `${d.report.report_name} · ${d.report.rcept_date} 공시` : undefined}>사업보고서로 본 회사</H2>
             {d.report ? (
               <div className="space-y-4">

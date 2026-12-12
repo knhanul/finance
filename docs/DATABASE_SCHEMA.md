@@ -182,15 +182,21 @@ erDiagram
 | `hidden_stock_scores` | 종목별 탐색 결과(0010). PK (trade_date, stock_id). 점수·확보율·지표·유형·신규 유형·유형별 사유 |
 | `backtest_results` | 백테스트(0011). 종류·파라미터·요약(기간별 통계)·종목별 결과·주의 사항·사용 버전·데이터셋·실행자 |
 
+### 금융 아카이브 (v0.6, 마이그레이션 0012–0013)
+
+| 테이블 | 설명 |
+|---|---|
+| `market_snapshots` | 시장 스냅샷(0012). PK (trade_date, market). 시가총액 가중·중앙값 수익률, 상승 비율, 거래대금, 종목 수, 지수 수준(가중 수익률 누적), 특징 JSON(그날까지 자료로 계산), 버전 `snap-1`, 데이터셋 |
+| `company_relationships` | 기업 간 관계(0013). from/to 기업, 관계 유형(affiliate·investment·supplier·customer·competitor·partner), 상태(suggested·active·rejected·removed), 출처(rule·admin), 근거 JSON 목록(사업보고서 접수번호·항목·원문 문장 또는 관리자 메모), 검토자·검토 시각. 유니크 (from, to, 유형) |
+
 ### 계획 (요구사항 8.3 기준, 구현 단계)
 
 | 그룹 | 테이블 | 단계 |
 |---|---|---|
 | 시세·수급 | `stock_prices_minute`, `stock_price_snapshots`, `sector_indices`, `program_trading`, `short_selling` | 이후(장중 수집과 함께) |
 | 기업 | `industry_classifications`, `listing_history`, `corporate_actions` | v0.2–v0.5 |
-| 공시·재무 | `disclosures`, `disclosure_documents`, `disclosure_revisions`, `dividends`, `shareholder_history`, `company_relationships` | v0.4–v0.5 |
+| 공시·재무 | `disclosures`, `disclosure_documents`, `disclosure_revisions`, `dividends`, `shareholder_history` | 이후 |
 | 거시 | `economic_calendar`, `exchange_rates`, `interest_rates`(카탈로그 뷰로 대체 검토) | v0.2 |
-| 테마·분석 | `market_snapshots` | v0.6 |
 | 사용자 | `users`, `watchlists` | v0.7 (v0.1은 단일 관리자 계정을 .env 로 관리) |
 
 ## 3. 설계 결정

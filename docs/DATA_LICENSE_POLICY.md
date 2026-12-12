@@ -37,6 +37,9 @@
 | 숨은 상승주 탐색·백테스트 | 탐색에 쓴 모든 데이터셋(시세·지수·수급·재무). 공개·AI 전달 모두 **전부 허용**이어야 함 |
 | 기업 상세 | 섹션별: 기업개황 `dart/company`, 주가 `public_data/stock_price_info`, 재무 `dart/financial_statements`, 사업보고서 발췌 `dart/document`, 탐색·주도주는 계산 데이터셋 |
 | 거시 지표 | `ecos/statistics` |
+| 시장 스냅샷·유사 시장·장기 분석(v0.6) | `public_data/stock_price_info` (스냅샷은 시세 파생값). 지표 상관은 `ecos/statistics` 도 필요 |
+| 금융 타임머신(v0.6) | 섹션별: 시장 `public_data/stock_price_info`(+지수 `kis/domestic_quotes`), 주도주·테마·숨은 상승주는 당시 계산 데이터셋, 경제 지표 `ecos/statistics`, 공시 `dart/document` |
+| 기업 관계·지식 그래프(v0.6) | 관계·테마 구성·업종은 관리자 확정 구조 정보라 권한 없이 공개. 사업보고서 근거 문장은 `dart/document` 의 `public_web` 이 있어야 표시(없으면 접수번호·보고서 링크만) |
 
 공개 홈·시장·거시 화면과 AI 작업은 위 데이터셋의 `public_web`/`ai_transfer` 를 각각 `allowed`(또는 `conditional`)로 바꾸기 전까지 “권한 확인 전” 안내만 표시한다.
 

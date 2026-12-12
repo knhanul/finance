@@ -120,6 +120,14 @@ docker compose exec api python -m app.cli enqueue public_data.listed_sync
 3. **백테스트** — 관리자 「백테스트」에서 유형·기간을 골라 실행한다. 공개 화면에는 유형별 가장 최근 결과(신규 발견만 옵션 제외)가 요약된다.
 4. **권한** — 공개 「숨은 상승주」는 탐색에 쓴 모든 데이터셋(시세, 필요 시 지수·수급·`dart/financial_statements`)의 `public_web` 이 허용돼야 표시된다. 「기업 이야기」(`/stocks/{code}`)는 섹션마다 따로 확인한다. AI `hidden-growth` 는 같은 데이터셋의 `ai_transfer` 가 필요하다.
 
+## v0.6 운영 (금융 아카이브)
+
+1. **시장 스냅샷** — 일별 시세가 쌓인 뒤 `archive.snapshots` 를 한 번 실행한다(전체 이력 재계산, 시장별 60거래일 이상 필요). 이후 평일 15:05 자동. 타임머신·유사 시장·장기 분석이 이 결과를 쓴다.
+2. **과거 이력** — 타임머신·변화 역사는 **당시 저장된** 주도주 순위·테마 온도·숨은 상승주 결과를 보여주므로, v0.3–v0.5 운영의 과거 일괄 계산(`analysis.leaders`·`themes.scores`·`analysis.hidden` 의 `start`/`end`)을 먼저 해 둔다.
+3. **AI 과거 유사 시장 해설** — 자동 일정 없음. 관리자 「작업」에서 `ai.enqueue` 를 `{"job_type":"historical-analysis"}` 로 실행(시세 `ai_transfer` 필요).
+4. **기업 관계** — `relations.suggest`(매일 03:30)가 사업보고서 계열회사·타법인 출자 항목에서 제안을 만든다. 관리자 「기업 관계」에서 승인해야 공개된다. 공급사·고객사·경쟁사는 직접 추가(원문 문장 또는 확인 출처 메모 필요).
+5. **권한** — 타임머신·유사 시장·변화 역사·장기 분석은 각 결과를 계산한 데이터셋(시세, 필요 시 지수·수급·재무)의 `public_web` 이 필요하다. 경제 지표 섹션·상관은 `ecos/statistics`, 관계 근거 문장은 `dart/document` 의 `public_web` 이 있어야 표시된다.
+
 ## 개발
 
 ```bash

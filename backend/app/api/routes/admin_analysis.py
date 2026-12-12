@@ -286,3 +286,71 @@ def archive_compute(db: Session = Depends(get_db)) -> dict:
     from app.services import archive
 
     return archive.compute_snapshots(db)
+
+
+# ── 기업 관계(v0.6 ④) ─────────────────────────────────────────
+class RelationIn(BaseModel):
+    from_code: str
+    to_code: str
+    relation_type: str
+    excerpt: str | None = Field(None, max_length=600)
+    report_id: int | None = None
+    section_key: str | None = None
+    note: str | None = Field(None, max_length=1000)
+
+
+class RelationAction(BaseModel):
+    action: str
+
+
+def _rel_call(db: Session, fn):
+    from app.services import relations
+
+    try:
+        return fn()
+    except relations.RelationError as e:
+        db.rollback()
+        raise HTTPException(400, str(e)) from None
+    except LookupError as e:
+        db.rollback()
+        raise HTTPException(404, str(e)) from None
+
+
+@router.get("/relations")
+def relations_list(status: str | None = "suggested", code: str | None = None, limit: int = Query(200, le=1000),
+                   db: Session = Depends(get_db)) -> dict:
+    from app.services import relations
+
+    ids = None
+    if code:
+        ids = [i for i in db.scalars(select(Stock.company_id).where(Stock.short_code == code.strip())) if i]
+        if not ids:
+            raise HTTPException(404, f"기업이 연결된 종목이 없습니다: {code}")
+    counts = dict(db.execute(select(relations.CompanyRelationship.status, func.count())
+                             .group_by(relations.CompanyRelationship.status)).all())
+    return {"items": relations.list_relations(db, status=status or None, limit=limit, company_ids=ids),
+            "counts": counts, "types": relations.REL_TYPES}
+
+
+@router.post("/relations")
+def relations_add(body: RelationIn, db: Session = Depends(get_db), admin: str = Depends(require_admin)) -> dict:
+    from app.services import relations
+
+    rel = _rel_call(db, lambda: relations.add_manual(db, by=admin, **body.model_dump()))
+    return {"id": rel.id, "status": rel.status}
+
+
+@router.post("/relations/{rel_id}")
+def relations_review(rel_id: int, body: RelationAction, db: Session = Depends(get_db),
+                     admin: str = Depends(require_admin)) -> dict:
+    from app.services import relations
+
+    rel = _rel_call(db, lambda: relations.review(db, rel_id, body.action, by=admin))
+    return {"id": rel.id, "status": rel.status}
+
+
+@router.post("/relations-suggest")
+def relations_suggest(db: Session = Depends(get_db)) -> dict:
+    from app.services import relations
+
+    return relations.suggest_from_reports(db)

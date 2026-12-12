@@ -7,10 +7,12 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings
 from app.core.timeutil import today_kst
+from app.db.models import Stock
 from app.services import (
     backtest,
     business_reports,
@@ -267,6 +269,15 @@ def run_snapshots(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
     return archive.compute_snapshots(ctx.session)
 
 
+def run_relations_suggest(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
+    from app.services import relations
+
+    ids = None
+    if p.get("codes"):
+        ids = [i for i in ctx.session.scalars(select(Stock.company_id).where(Stock.short_code.in_(p["codes"]))) if i]
+    return relations.suggest_from_reports(ctx.session, company_ids=ids)
+
+
 def run_ai_enqueue(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
     from app.ai import jobs as ai_jobs  # 순환 import 방지
 
@@ -335,5 +346,7 @@ REGISTRY: dict[str, JobSpec] = {s.job_type: s for s in [
             '"top_n": 20, "horizons": [5,20,60,120]}'),
     JobSpec("archive.snapshots", None, "시장 스냅샷(유사 시장·타임머신·장기 분석용, 전체 이력 재계산)", run_snapshots,
             "{}"),
+    JobSpec("relations.suggest", None, "사업보고서 계열회사·타법인 출자 항목으로 기업 관계 제안(검토 대기)",
+            run_relations_suggest, '{} 또는 {"codes": ["005930"]}'),
     JobSpec("nas.sync", None, "원본 파일 NAS 동기화", run_nas_sync, '{"limit": 500}'),
 ]}

@@ -21,7 +21,7 @@ export TEST_DATABASE_URL=postgresql+psycopg://user:pass@localhost:5432/nuni_test
 .venv/bin/ruff check app tests
 ```
 
-## 3. 현재 테스트 (177건)
+## 3. 현재 테스트 (194건)
 
 | 파일 | 범위 |
 |---|---|
@@ -40,6 +40,10 @@ export TEST_DATABASE_URL=postgresql+psycopg://user:pass@localhost:5432/nuni_test
 | `test_v05_hidden.py` | 조건 검증·사유 문장, 종목 지표, 유형 판정(관리종목 제외·급등 제외)·신규 발견·AI 권한 차단, 사용자 검색·정렬·권한 숨김, 일괄 작업·관리자 API (가짜 시세) |
 | `test_v05_backtest.py` | 숨은 상승주·주도주·테마 백테스트 수익률·시장 대비·시세 끊김·미도래 구간·사후 계산 표시·관리자 API |
 | `test_v05_public.py` | 공개 숨은 상승주 권한(시세·재무 모두 필요)·사용자 조건·조건 수 제한·백테스트 요약, 기업 상세 섹션별 권한(재무만 허용 시 PER·PBR 제외), `hidden-growth` 요청 |
+| `test_v06_timemachine.py` | 스냅샷(그날까지 자료만·전체 재계산), 타임머신(당시/이후 구분·지표 발표 지연·당시/나중 해설), 섹션별 공개 권한, 관리자 API |
+| `test_v06_similar.py` | 유사 시장(이전 날짜만·간격·특징 선택·이후 성과 요약), 입력 검증, `historical-analysis` 요청 권한, 공개 API |
+| `test_v06_history.py` | 주도주·테마 변화 역사(달·주), 장기 연·월 수익률·MDD, 지표 월간 상관(인과 아님), 공개 API 권한 |
+| `test_v06_graph.py` | 기업 관계 규칙 제안(동명 기업 제외·중복 방지)·승인 재대조·직접 추가 원문 대조, 지식 그래프(1–2단계·노드 상한·입력 검증), 공개 API 근거 문장 권한·미승인 비공개, 관리자 API·작업 |
 | `test_api.py` | 헬스체크, 인증 필요, 제공처 마스킹·미설정 테스트, 작업 등록·중복·취소·재실행, 권한 기본값·검증, 스케줄 검증, 기타 조회 |
 
 ## 4. 요구사항 17장 완료 기준 대비 (v0.1)

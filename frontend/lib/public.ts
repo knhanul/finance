@@ -272,6 +272,11 @@ export type CompanyDetail = {
   hidden: null | { trade_date: string; score: number | null; coverage_pct: number | null; types: string[]; reasons: Record<string, string[]>;
     metrics: Record<string, number | boolean | null>; history: { trade_date: string; types: string[]; score: number | null }[] };
   themes: { slug: string; name: string; relation_type: string; relevance_score: number | null }[];
+  relations?: {
+    id: number; relation_type: string; label: string; direction: "out" | "in";
+    other: { company_id: number; name: string | null; code: string | null };
+    evidence: { source_type: string; excerpt: string | null; excerpt_hidden?: boolean; rcept_no?: string; report_name?: string }[];
+  }[];
   report: null | { rcept_no: string; report_name: string; rcept_date: string; url: string; sections: { key: string; label: string; excerpt: string; truncated: boolean }[] };
   hidden_sections: Record<string, string[]>;
   labels: { hidden_types: Record<string, string>; hidden_metrics: Record<string, MetricDef>; leader: Record<string, string> };

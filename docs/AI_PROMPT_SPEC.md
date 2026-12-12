@@ -1,4 +1,4 @@
-# AI 프롬프트·스키마 명세 (구현: market-summary · daily-story · macro-analysis · market-leaders · theme-classification · theme-discovery · theme-analysis)
+# AI 프롬프트·스키마 명세 (구현: market-summary · daily-story · macro-analysis · market-leaders · theme-classification · theme-discovery · theme-analysis · hidden-growth · historical-analysis)
 
 ## 구성
 

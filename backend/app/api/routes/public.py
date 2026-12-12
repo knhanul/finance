@@ -335,6 +335,19 @@ def hidden_search_public(body: HiddenSearch, db: Session = Depends(get_db)) -> d
     return _hidden_public(db, type_=body.type, conditions=body.conditions, sort=body.sort, limit=body.limit)
 
 
+def _strip_doc_excerpts(db: Session, evidence: list[dict[str, Any]]) -> None:
+    """사업보고서 근거 문장은 dart/document 공개 권한이 있을 때만 싣는다(접수번호·보고서명은 남김)."""
+    if not any(e.get("source_type") == "business_report" for e in evidence):
+        return
+    if blocked(db, [DS_DOCUMENT], "public_web"):
+        for e in evidence:
+            if e.get("source_type") == "business_report":
+                e["excerpt"] = None
+                e["excerpt_hidden"] = True
+    for e in evidence:
+        e.pop("report_id", None)
+
+
 @router.get("/stocks/{code}")
 def stock_public(code: str, db: Session = Depends(get_db)) -> dict:
     """기업 이야기: 섹션마다 계산에 쓴 데이터셋의 공개 권한을 따로 확인한다."""
@@ -358,6 +371,7 @@ def stock_public(code: str, db: Session = Depends(get_db)) -> dict:
         if b:
             out[key] = None
             hidden_sections[key] = b
+    _strip_doc_excerpts(db, [e for r in out.get("relations") or [] for e in r["evidence"]])
     out["hidden_sections"] = hidden_sections
     out["labels"] = {"hidden_types": hidden_svc.TYPE_LABELS, "hidden_metrics": hidden_svc.METRICS,
                      "leader": leader_svc.LABELS}
@@ -470,4 +484,21 @@ def longterm_public(market: str = Query("KOSPI", pattern="^(KOSPI|KOSDAQ)$"), db
     if rel.get("available") and rel["items"] and blocked(db, [DS_MACRO], "public_web"):
         rel = {"available": False, "hidden": True, "datasets": [DS_MACRO]}
     out["macro_relations"] = rel
+    return out
+
+
+@router.get("/graph")
+def graph_public(center: str | None = Query(None, max_length=90), depth: int = Query(1, ge=1, le=2),
+                 db: Session = Depends(get_db)) -> dict:
+    """금융 지식 그래프: 관리자가 확정한 구조 정보만(시세·점수 없음). 사업보고서 근거 문장은 권한 확인 후."""
+    from app.services import graph as graph_svc
+
+    try:
+        out = graph_svc.neighborhood(db, center, depth)
+    except graph_svc.GraphError as e:
+        raise HTTPException(400, str(e)) from None
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from None
+    _strip_doc_excerpts(db, [e for edge in out["edges"] for e in edge.get("evidence") or []])
+    out["blocked"] = False
     return out

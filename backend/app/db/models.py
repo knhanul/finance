@@ -1104,3 +1104,25 @@ class MarketSnapshot(Base):
     datasets: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
     computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
                                                   onupdate=func.now())
+
+
+class CompanyRelationship(Base):
+    """기업 간 관계(관계도·지식 그래프). 규칙 제안은 사업보고서 원문 문장을 근거로 남기고 관리자 승인 후 공개한다."""
+
+    __tablename__ = "company_relationships"
+    __table_args__ = (UniqueConstraint("from_company_id", "to_company_id", "relation_type"),
+                      Index("ix_company_rel_to", "to_company_id"))
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    from_company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"))
+    to_company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"))
+    # affiliate 계열회사 | investment 타법인 출자 | supplier 공급사 | customer 고객사 | competitor 경쟁사 | partner 협력
+    relation_type: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(12), default="suggested")  # suggested | active | rejected | removed
+    origin: Mapped[str] = mapped_column(String(12), default="rule")  # rule | admin
+    evidence: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
+    note: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str | None] = mapped_column(String(64))
+    reviewed_by: Mapped[str | None] = mapped_column(String(64))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

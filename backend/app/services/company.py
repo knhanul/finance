@@ -139,7 +139,7 @@ def company_detail(session: Session, code: str, *, as_of: date | None = None) ->
                   "is_suspended": st.is_suspended, "is_administrative": st.is_administrative},
         "company": None, "price": price_section(session, st.id), "financials": None,
         "leader": leader_section(session, st.id), "hidden": hidden_section(session, st.id),
-        "themes": themes_section(session, st.id), "report": None,
+        "themes": themes_section(session, st.id), "report": None, "relations": [],
     }
     if comp is not None:
         out["company"] = {"name": comp.name, "name_eng": comp.name_eng, "ceo_name": comp.ceo_name,
@@ -152,4 +152,7 @@ def company_detail(session: Session, code: str, *, as_of: date | None = None) ->
             f["datasets"] = [fin.DS_FINANCIALS] + ([DS_PRICES] if cap else [])
             out["financials"] = f
         out["report"] = report_section(session, comp.id)
+        from app.services import relations as rel_svc  # 순환 import 방지
+
+        out["relations"] = rel_svc.company_relations(session, comp.id)
     return out
