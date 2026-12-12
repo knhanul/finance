@@ -17,6 +17,7 @@ from app.services import (
     economic,
     financials,
     flows,
+    hidden,
     leaders,
     market,
     stock_master,
@@ -243,6 +244,16 @@ def run_theme_scores(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
     return theme_scores.compute_theme_scores(ctx.session, _base_date(ctx, p))
 
 
+def run_hidden(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
+    if p.get("start"):
+        start, end = _date(p, "start"), _date(p, "end", today_kst())
+        days = daily_prices.stored_price_dates(ctx.session, start, end)
+        out = [hidden.run_scan(ctx.session, d, trigger_ai=False) for d in days]
+        return {"days": len(out), "first": days[0].isoformat() if days else None,
+                "last": days[-1].isoformat() if days else None}
+    return hidden.run_scan(ctx.session, _base_date(ctx, p), trigger_ai=p.get("trigger_ai", True) is not False)
+
+
 def run_ai_enqueue(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
     from app.ai import jobs as ai_jobs  # 순환 import 방지
 
@@ -303,5 +314,7 @@ REGISTRY: dict[str, JobSpec] = {s.job_type: s for s in [
             '{"trade_date": "YYYY-MM-DD", "trigger_ai": true} (생략 시 최신 시세일)'),
     JobSpec("themes.scores", None, "테마 관심도(온도)·생애주기 계산", run_theme_scores,
             '{"trade_date": "YYYY-MM-DD"} 또는 {"start": "...", "end": "..."}(이력 일괄 계산)'),
+    JobSpec("analysis.hidden", None, "숨은 상승주 탐색(유형별 조건·신규 발견)", run_hidden,
+            '{"trade_date": "YYYY-MM-DD"} 또는 {"start": "...", "end": "..."}(이력 일괄, AI 작업 없음)'),
     JobSpec("nas.sync", None, "원본 파일 NAS 동기화", run_nas_sync, '{"limit": 500}'),
 ]}

@@ -1029,3 +1029,35 @@ class FinancialStatement(Base):
     accounts: Mapped[dict[str, Any]] = mapped_column(JSONB)
     source: Mapped[str] = mapped_column(String(16), default="multi_acnt")  # multi_acnt | full
     collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class HiddenScan(Base):
+    """숨은 상승주 탐색 실행 1회(기준일). 당시 조건(params)과 결과 수를 남긴다."""
+
+    __tablename__ = "hidden_scans"
+
+    trade_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    algorithm_version_id: Mapped[int] = mapped_column(ForeignKey("analysis_algorithm_versions.id"))
+    params: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    universe: Mapped[int] = mapped_column(Integer)
+    excluded: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    counts: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    datasets: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    meta: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class HiddenStockScore(Base):
+    """종목별 숨은 상승주 지표(발견 당시 값). 유형 일치 여부·사유·신규 발견을 함께 저장한다(백테스트의 발견 목록)."""
+
+    __tablename__ = "hidden_stock_scores"
+    __table_args__ = (Index("ix_hidden_scores_stock", "stock_id", "trade_date"),)
+
+    trade_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    stock_id: Mapped[int] = mapped_column(ForeignKey("stocks.id", ondelete="CASCADE"), primary_key=True)
+    score: Mapped[float | None] = mapped_column(Float)
+    coverage_pct: Mapped[float] = mapped_column(Float)
+    metrics: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    types: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    new_types: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    reasons: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")

@@ -19,7 +19,7 @@ from app.db.models import (
     Stock,
     SystemSetting,
 )
-from app.services import business_reports, financials, flows, leaders, market
+from app.services import business_reports, financials, flows, hidden, leaders, market
 
 router = APIRouter(prefix="/api/admin", tags=["admin-analysis"], dependencies=[Depends(require_admin)])
 
@@ -192,3 +192,47 @@ def financials_overview(code: str | None = None, db: Session = Depends(get_db)) 
         out["company"] = {"code": st.short_code, "name": st.name,
                           "financials": financials.company_financials(db, st.company_id)}
     return out
+
+
+# ── 숨은 상승주(v0.5) ─────────────────────────────────────────
+class HiddenRunIn(BaseModel):
+    trade_date: date | None = None
+
+
+class HiddenVersionIn(BaseModel):
+    params: dict[str, Any]
+    note: str | None = None
+    activate: bool = True
+
+
+@router.get("/hidden")
+def hidden_overview(type: str | None = None, db: Session = Depends(get_db)) -> dict:
+    d = hidden.latest_scan_date(db)
+    res = None
+    if d is not None:
+        try:
+            res = hidden.results(db, d, type_=type, limit=50)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+    return {"results": res, "versions": hidden.list_versions(db), "labels": hidden.labels(),
+            "defaults": hidden.DEFAULT_PARAMS, "latest_price_date": market.latest_price_date(db)}
+
+
+@router.post("/hidden/compute")
+def hidden_compute(body: HiddenRunIn, db: Session = Depends(get_db)) -> dict:
+    d = body.trade_date or market.latest_price_date(db)
+    if d is None:
+        raise HTTPException(404, "저장된 시세가 없습니다")
+    try:
+        return hidden.run_scan(db, d)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from None
+
+
+@router.post("/hidden/versions")
+def hidden_version(body: HiddenVersionIn, db: Session = Depends(get_db), admin: str = Depends(require_admin)) -> dict:
+    try:
+        v = hidden.create_version(db, body.params, note=body.note, by=admin, activate=body.activate)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    return {"id": v.id, "version": v.version, "active": v.active}
