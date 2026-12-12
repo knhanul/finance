@@ -262,7 +262,7 @@ def read_schedule(db: Session = Depends(get_db)) -> list[dict]:
 class ScheduleEntry(BaseModel):
     id: str = Field(pattern=r"^[a-z0-9_\-]{1,40}$")
     time: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
-    days: Literal["daily", "weekdays"] = "weekdays"
+    days: Literal["daily", "weekdays", "saturday"] = "weekdays"
     job_type: str
     enabled: bool = True
     params: dict[str, Any] = {}

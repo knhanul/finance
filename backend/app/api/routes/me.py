@@ -10,6 +10,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db, require_user
+from app.core.config import Settings, get_settings
 from app.db.models import User, UserNotification
 from app.services import personal
 
@@ -130,3 +131,73 @@ def delete_me(db: Session = Depends(get_db), who: dict = Depends(require_user)) 
         db.delete(u)
         db.commit()
     return {"deleted": u is not None}
+
+
+# ── 텔레그램 ─────────────────────────────────────────────────
+def _tg_state(db: Session, u: User, settings) -> dict[str, Any]:
+    from app.services import telegram
+
+    return {"configured": telegram.configured(settings),
+            "bot_username": settings.finance_telegram_bot_username.lstrip("@") or None,
+            "linked": u.telegram_chat_id is not None,
+            "linked_at": u.telegram_linked_at.isoformat() if u.telegram_linked_at else None,
+            "pending": bool(u.telegram_code_hash), "options": personal.settings_of(u)["telegram"]}
+
+
+def _tg_call(db: Session, fn):
+    from app.services import telegram
+
+    try:
+        return fn()
+    except telegram.TelegramError as e:
+        db.rollback()
+        raise HTTPException(503, str(e)) from None
+
+
+@router.get("/telegram")
+def telegram_state(db: Session = Depends(get_db), who: dict = Depends(require_user),
+                   settings: Settings = Depends(get_settings)) -> dict:
+    return _tg_state(db, _user(db, who), settings)
+
+
+@router.post("/telegram/link")
+def telegram_link(db: Session = Depends(get_db), who: dict = Depends(require_user),
+                  settings: Settings = Depends(get_settings)) -> dict:
+    from app.services import telegram
+
+    u = _user(db, who)
+    return _tg_call(db, lambda: telegram.start_link(db, settings, u))
+
+
+@router.post("/telegram/verify")
+def telegram_verify(db: Session = Depends(get_db), who: dict = Depends(require_user),
+                    settings: Settings = Depends(get_settings)) -> dict:
+    """봇에 보낸 /start 코드를 확인한다(이때만 getUpdates 호출)."""
+    from app.services import telegram
+
+    u = _user(db, who)
+    if u.telegram_chat_id is None:
+        _tg_call(db, lambda: telegram.poll_updates(db, settings))
+        db.refresh(u)
+    return _tg_state(db, u, settings)
+
+
+@router.post("/telegram/test")
+def telegram_test(db: Session = Depends(get_db), who: dict = Depends(require_user),
+                  settings: Settings = Depends(get_settings)) -> dict:
+    from app.services import telegram
+
+    u = _user(db, who)
+    _tg_call(db, lambda: telegram.send_test(db, settings, u))
+    return {"sent": True}
+
+
+@router.delete("/telegram")
+def telegram_unlink(db: Session = Depends(get_db), who: dict = Depends(require_user),
+                    settings: Settings = Depends(get_settings)) -> dict:
+    from app.services import telegram
+
+    u = _user(db, who)
+    telegram.unlink(db, u)
+    db.commit()
+    return _tg_state(db, u, settings)

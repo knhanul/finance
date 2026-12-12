@@ -284,6 +284,20 @@ def run_alerts(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
     return alerts.generate_alerts(ctx.session, _base_date(ctx, p))
 
 
+def run_reports(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
+    from app.services import reports
+
+    rep = reports.build_report(ctx.session, p.get("kind") or "daily", _base_date(ctx, p))
+    return {"report_id": rep.id, "kind": rep.kind, "period_end": rep.period_end.isoformat(),
+            "sections": sorted(rep.sections)}
+
+
+def run_telegram(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
+    from app.services import telegram
+
+    return telegram.send_briefings(ctx.session, ctx.settings, p.get("kind") or "daily", _base_date(ctx, p))
+
+
 def run_ai_enqueue(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
     from app.ai import jobs as ai_jobs  # 순환 import 방지
 
@@ -319,7 +333,7 @@ REGISTRY: dict[str, JobSpec] = {s.job_type: s for s in [
             '{"trade_date": "YYYY-MM-DD"} (생략 시 최신 시세일)'),
     JobSpec("ai.enqueue", None, "AI 해설 작업 생성(권한 확인 후)", run_ai_enqueue,
             '{"job_type": "daily-story|market-summary|macro-analysis|market-leaders|theme-analysis|hidden-growth|'
-            'historical-analysis", '
+            'historical-analysis|weekly-story", '
             '"trade_date": "...", "force": false}'),
     JobSpec("kis.market_flows", "kis", "시장별 투자자 매매동향(KIS, 코스피·코스닥)", run_kis_market_flows,
             '{"base_date": "YYYY-MM-DD"} (생략 시 오늘)'),
@@ -356,5 +370,9 @@ REGISTRY: dict[str, JobSpec] = {s.job_type: s for s in [
             run_relations_suggest, '{} 또는 {"codes": ["005930"]}'),
     JobSpec("alerts.generate", None, "관심 종목·테마 변화 알림 만들기(저장된 결과 기준, 공개 권한 확인)", run_alerts,
             '{"trade_date": "YYYY-MM-DD"} (생략 시 최신 시세일)'),
+    JobSpec("reports.build", None, "일간·주간 금융 리포트 만들기(저장된 결과 모음)", run_reports,
+            '{"kind": "daily|weekly", "trade_date": "YYYY-MM-DD"} (생략 시 최신 시세일)'),
+    JobSpec("telegram.briefing", None, "텔레그램 금융 브리핑 발송(금융 전용 봇, 수신 동의 회원만)", run_telegram,
+            '{"kind": "daily|weekly", "trade_date": "YYYY-MM-DD"}'),
     JobSpec("nas.sync", None, "원본 파일 NAS 동기화", run_nas_sync, '{"limit": 500}'),
 ]}

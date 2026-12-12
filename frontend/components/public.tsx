@@ -12,6 +12,7 @@ const NAV = [
   { href: "/flows", label: "돈의 흐름" },
   { href: "/macro", label: "경제 이야기" },
   { href: "/archive", label: "금융 아카이브" },
+  { href: "/reports", label: "리포트" },
   { href: "/stories", label: "지난 이야기" },
 ];
 

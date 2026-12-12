@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db, require_admin
+from app.core.config import Settings, get_settings
 from app.db.models import (
     AnalysisAlgorithmVersion,
     InvestorFlowDaily,
@@ -354,3 +355,55 @@ def relations_suggest(db: Session = Depends(get_db)) -> dict:
     from app.services import relations
 
     return relations.suggest_from_reports(db)
+
+
+# ── 개인화·리포트·텔레그램(v0.7) ──────────────────────────────
+class ReportBuildIn(BaseModel):
+    kind: str = Field("daily", pattern="^(daily|weekly)$")
+    trade_date: date | None = None
+
+
+@router.get("/personal")
+def personal_overview(db: Session = Depends(get_db), settings: Settings = Depends(get_settings)) -> dict:
+    from app.db.models import FinanceReport, TelegramDelivery
+    from app.services import personal, telegram
+
+    td = TelegramDelivery
+    deliveries = db.execute(select(td.kind, td.period, td.status, func.count())
+                            .group_by(TelegramDelivery.kind, TelegramDelivery.period, TelegramDelivery.status)
+                            .order_by(TelegramDelivery.period.desc()).limit(30)).all()
+    reps = db.scalars(select(FinanceReport).order_by(FinanceReport.period_end.desc()).limit(20))
+    return {"stats": personal.stats(db),
+            "telegram": {"configured": telegram.configured(settings),
+                         "bot_username": settings.finance_telegram_bot_username.lstrip("@") or None,
+                         "deliveries": [{"kind": k, "period": p, "status": s, "count": n}
+                                        for k, p, s, n in deliveries]},
+            "reports": [{"id": r.id, "kind": r.kind, "title": r.title, "period_end": r.period_end.isoformat(),
+                         "sections": sorted(r.sections or {}), "updated_at": r.updated_at} for r in reps]}
+
+
+@router.post("/personal/telegram-check")
+def telegram_check(settings: Settings = Depends(get_settings)) -> dict:
+    from app.services import telegram
+
+    try:
+        me = telegram.TelegramClient(settings).get_me()
+    except telegram.TelegramError as e:
+        raise HTTPException(503, str(e)) from None
+    return {"ok": True, "username": me.get("username"), "is_bot": me.get("is_bot"),
+            "matches_setting": (me.get("username") or "").lower()
+            == settings.finance_telegram_bot_username.lstrip("@").lower()}
+
+
+@router.post("/reports/build")
+def reports_build(body: ReportBuildIn, db: Session = Depends(get_db)) -> dict:
+    from app.services import reports
+
+    d = body.trade_date or market.latest_price_date(db)
+    if d is None:
+        raise HTTPException(404, "저장된 시세가 없습니다")
+    try:
+        rep = reports.build_report(db, body.kind, d)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from None
+    return reports.report_dict(rep)

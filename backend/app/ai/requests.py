@@ -417,6 +417,35 @@ def build_historical_analysis(session: Session, d: date) -> Built:
     return Built(req, datasets, excluded)
 
 
+def build_weekly_story(session: Session, d: date) -> Built:
+    """주간 금융 리포트(저장된 결과 모음) → 한 주를 돌아보는 이야기. 리포트에 없는 숫자는 쓰지 않는다."""
+    from sqlalchemy import select as _select
+
+    from app.db.models import FinanceReport
+
+    rep = session.scalar(_select(FinanceReport).where(FinanceReport.kind == "weekly", FinanceReport.period_end <= d)
+                         .order_by(FinanceReport.period_end.desc()).limit(1))
+    if rep is None or (d - rep.period_end).days > 7:
+        raise LookupError(f"{d} 기준 주간 리포트가 없습니다(reports.build weekly 실행 필요)")
+    sec = rep.sections or {}
+    optional = sorted({x for k, v in sec.items() if k != "market" for x in (v.get("datasets") or [])} - {DS_PRICES})
+    datasets, excluded = _gate(session, [DS_PRICES], optional)
+    allowed = set(datasets)
+    used = {k: {kk: vv for kk, vv in v.items() if kk != "datasets"} for k, v in sec.items()
+            if set(v.get("datasets") or []) <= allowed}
+    if "market" not in used:
+        raise LookupError("주간 리포트에 시장 섹션이 없습니다")
+    req = _base("weekly-story", rep.period_end, datasets, excluded)
+    req["subject"] = {"period_start": rep.period_start.isoformat(), "period_end": rep.period_end.isoformat(),
+                      "report_title": rep.title}
+    req["metrics"] = {"sections": used,
+                      "method_note": ("모든 값은 해당 주에 저장된 계산 결과다. 시장 ret_cw 는 "
+                                      "시가총액 가중 종목 수익률을 "
+                                      "일별로 이어 곱한 값(%), up_ratio_avg 는 상승 종목 비율 평균(%). "
+                                      "주도주·테마는 주 마지막 계산일 순위, events·lifecycle_changes 는 주중 사건.")}
+    return Built(req, datasets, excluded)
+
+
 SUBJECT_TYPES = {"theme-classification", "theme-discovery"}
 BUILDERS: dict[str, Callable[..., Built]] = {
     "market-summary": build_market_summary,
@@ -428,6 +457,7 @@ BUILDERS: dict[str, Callable[..., Built]] = {
     "theme-discovery": build_theme_discovery,
     "hidden-growth": build_hidden_growth,
     "historical-analysis": build_historical_analysis,
+    "weekly-story": build_weekly_story,
 }
 JOB_TYPE_LABELS = {
     "market-summary": "시장 종합 해설",
@@ -439,4 +469,5 @@ JOB_TYPE_LABELS = {
     "theme-discovery": "신규 테마 조사",
     "hidden-growth": "숨은 상승주 해설",
     "historical-analysis": "과거 유사 시장 해설",
+    "weekly-story": "주간 금융 이야기",
 }

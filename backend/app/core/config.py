@@ -86,6 +86,13 @@ class Settings(BaseSettings):
     openclaw_gateway_url: str | None = None
     openclaw_gateway_token: SecretStr | None = None
 
+    # ── 텔레그램 금융 브리핑(v0.7) ──────────────────────────
+    # 기존에 운영 중인 텔레그램 봇과 섞지 않도록 금융 브리핑 전용 봇을 새로 만들어 넣는다(BotFather).
+    # 웹훅을 쓰지 않고 연결 확인 때만 getUpdates 로 읽으므로, 다른 서비스가 쓰는 봇 토큰을 넣으면 안 된다.
+    finance_telegram_bot_token: SecretStr | None = None
+    finance_telegram_bot_username: str = ""  # @ 없이, 예: nuni_finance_bot
+    telegram_api_base: str = "https://api.telegram.org"
+
     # ── HTTP 공통 ────────────────────────────────────────
     http_timeout_seconds: float = 30.0
     http_max_retries: int = 4

@@ -180,7 +180,7 @@ export default function JobsPage() {
             <tr key={s.id}>
               <td>{s.id}</td>
               <td className="tabular-nums">{s.time}</td>
-              <td>{s.days === "weekdays" ? "평일" : "매일"}</td>
+              <td>{s.days === "weekdays" ? "평일" : s.days === "saturday" ? "토요일" : "매일"}</td>
               <td>{s.job_type}</td>
               <td>{s.enabled ? "사용" : "중지"}</td>
             </tr>

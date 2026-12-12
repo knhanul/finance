@@ -195,7 +195,8 @@ def test_scheduler_fires_once_per_day(sf):
     assert scheduler_tick(sf, monday_14 + timedelta(minutes=1)) == []
     saturday_23 = datetime(2025, 1, 4, 23, 40, tzinfo=KST)
     assert set(scheduler_tick(sf, saturday_23)) == {"dart_corp", "missing", "nas", "theme_rule_classify",
-                                                    "theme_ai_classify", "relation_suggest"}
+                                                    "theme_ai_classify", "relation_suggest", "weekly_report",
+                                                    "ai_weekly_story", "telegram_weekly"}
 
 
 # ── NAS 동기화 ──────────────────────────────────────────────────

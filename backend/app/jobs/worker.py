@@ -154,6 +154,16 @@ DEFAULT_SCHEDULE: list[dict[str, Any]] = [
      "enabled": True},
     {"id": "relation_suggest", "time": "03:30", "days": "daily", "job_type": "relations.suggest", "enabled": True},
     {"id": "user_alerts", "time": "15:15", "days": "weekdays", "job_type": "alerts.generate", "enabled": True},
+    {"id": "daily_report", "time": "15:20", "days": "weekdays", "job_type": "reports.build", "enabled": True,
+     "params": {"kind": "daily"}},
+    {"id": "telegram_daily", "time": "15:40", "days": "weekdays", "job_type": "telegram.briefing", "enabled": True,
+     "params": {"kind": "daily"}},
+    {"id": "weekly_report", "time": "08:10", "days": "saturday", "job_type": "reports.build", "enabled": True,
+     "params": {"kind": "weekly"}},
+    {"id": "ai_weekly_story", "time": "08:20", "days": "saturday", "job_type": "ai.enqueue", "enabled": True,
+     "params": {"job_type": "weekly-story"}},
+    {"id": "telegram_weekly", "time": "09:10", "days": "saturday", "job_type": "telegram.briefing", "enabled": True,
+     "params": {"kind": "weekly"}},
     {"id": "dart_financials", "time": "21:00", "days": "weekdays", "job_type": "dart.financials", "enabled": True},
     {"id": "missing", "time": "23:30", "days": "daily", "job_type": "quality.missing_scan", "enabled": True},
     {"id": "nas", "time": "02:00", "days": "daily", "job_type": "nas.sync", "enabled": True,
@@ -200,6 +210,8 @@ def due_entries(schedule: list[dict[str, Any]], state: dict[str, str], now: date
         if not e.get("enabled", True):
             continue
         if e.get("days") == "weekdays" and now.weekday() >= 5:
+            continue
+        if e.get("days") == "saturday" and now.weekday() != 5:
             continue
         hh, mm = (int(x) for x in e["time"].split(":"))
         if (now.hour, now.minute) < (hh, mm):

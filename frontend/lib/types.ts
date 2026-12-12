@@ -65,7 +65,7 @@ export type JobType = { job_type: string; provider: string | null; description: 
 export type ScheduleEntry = {
   id: string;
   time: string;
-  days: "daily" | "weekdays";
+  days: "daily" | "weekdays" | "saturday";
   job_type: string;
   enabled: boolean;
   params?: Record<string, unknown>;

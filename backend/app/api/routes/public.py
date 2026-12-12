@@ -502,3 +502,37 @@ def graph_public(center: str | None = Query(None, max_length=90), depth: int = Q
     _strip_doc_excerpts(db, [e for edge in out["edges"] for e in edge.get("evidence") or []])
     out["blocked"] = False
     return out
+
+
+# ── 일간·주간 리포트(v0.7) ─────────────────────────────────────
+@router.get("/reports")
+def reports_public(kind: str | None = Query(None, pattern="^(daily|weekly)$"), limit: int = Query(30, ge=1, le=100),
+                   db: Session = Depends(get_db)) -> dict:
+    from app.db.models import FinanceReport
+
+    q = select(FinanceReport).order_by(FinanceReport.period_end.desc(), FinanceReport.kind.desc()).limit(limit)
+    if kind:
+        q = q.where(FinanceReport.kind == kind)
+    return {"items": [{"id": r.id, "kind": r.kind, "title": r.title, "period_start": r.period_start.isoformat(),
+                       "period_end": r.period_end.isoformat()} for r in db.scalars(q)]}
+
+
+@router.get("/reports/{report_id}")
+def report_public(report_id: int, db: Session = Depends(get_db)) -> dict:
+    """리포트: 섹션마다 근거 데이터셋의 공개 권한을 지금 다시 확인한다."""
+    from app.db.models import FinanceReport
+    from app.services import reports as report_svc
+
+    rep = db.get(FinanceReport, report_id)
+    if rep is None:
+        raise HTTPException(404, "리포트가 없습니다")
+    shown, hidden_sections = {}, {}
+    for k, sec in (rep.sections or {}).items():
+        b = blocked(db, list(sec.get("datasets") or []), "public_web") if sec.get("datasets") else []
+        if b:
+            hidden_sections[k] = b
+        else:
+            shown[k] = sec
+    out = report_svc.report_dict(rep, shown)
+    out |= {"blocked": False, "hidden_sections": hidden_sections, "section_labels": report_svc.SECTION_LABELS}
+    return out
