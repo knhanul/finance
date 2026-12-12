@@ -271,3 +271,18 @@ def backtest_detail(rid: int, horizon: int | None = None, order: str = Query("wo
     if d is None:
         raise HTTPException(404, "백테스트 결과가 없습니다")
     return d
+
+
+# ── 금융 아카이브(v0.6) ─────────────────────────────────────────
+@router.get("/archive")
+def archive_overview(db: Session = Depends(get_db)) -> dict:
+    from app.services import archive
+
+    return {"snapshots": archive.range_info(db), "features": archive.FEATURES, "version": archive.VERSION}
+
+
+@router.post("/archive/snapshots")
+def archive_compute(db: Session = Depends(get_db)) -> dict:
+    from app.services import archive
+
+    return archive.compute_snapshots(db)

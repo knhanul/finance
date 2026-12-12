@@ -261,6 +261,12 @@ def run_backtest(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
     return {"backtest_id": r.id, "signals": r.summary.get("signals"), "evaluated": r.summary.get("evaluated")}
 
 
+def run_snapshots(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
+    from app.services import archive
+
+    return archive.compute_snapshots(ctx.session)
+
+
 def run_ai_enqueue(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
     from app.ai import jobs as ai_jobs  # 순환 import 방지
 
@@ -326,5 +332,7 @@ REGISTRY: dict[str, JobSpec] = {s.job_type: s for s in [
     JobSpec("analysis.backtest", None, "분석 알고리즘 백테스트(발견 당시 목록 → 이후 5·20·60·120일 성과)",
             run_backtest, '{"kind": "hidden|leaders|themes", "start": "...", "end": "...", "type": "steady", '
             '"top_n": 20, "horizons": [5,20,60,120]}'),
+    JobSpec("archive.snapshots", None, "시장 스냅샷(유사 시장·타임머신·장기 분석용, 전체 이력 재계산)", run_snapshots,
+            "{}"),
     JobSpec("nas.sync", None, "원본 파일 NAS 동기화", run_nas_sync, '{"limit": 500}'),
 ]}

@@ -1079,3 +1079,28 @@ class BacktestResult(Base):
     datasets: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
     created_by: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# ════════════════════════════════════════════════════════════
+# v0.6 — 금융 아카이브
+# ════════════════════════════════════════════════════════════
+
+
+class MarketSnapshot(Base):
+    """시장별 일별 상태(유사 시장·타임머신·장기 분석용). 종목 시세 합계로 계산해 지수 자료 없이도 만든다."""
+
+    __tablename__ = "market_snapshots"
+
+    trade_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    market: Mapped[str] = mapped_column(String(16), primary_key=True)  # KOSPI | KOSDAQ
+    ret_cw: Mapped[float | None] = mapped_column(Float)  # 시가총액 가중 일간 수익률(%)
+    ret_eq: Mapped[float | None] = mapped_column(Float)  # 종목 등락률 중앙값(%)
+    up_ratio: Mapped[float | None] = mapped_column(Float)  # 상승 종목 비율(%)
+    trading_value: Mapped[int | None] = mapped_column(Numeric(24, 0))  # 종목 거래대금 합계(원)
+    stocks: Mapped[int] = mapped_column(Integer, default=0)
+    level: Mapped[float | None] = mapped_column(Float)  # ret_cw 누적 수준(첫날 100, 지수 대용)
+    features: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    version: Mapped[str] = mapped_column(String(16))
+    datasets: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                  onupdate=func.now())

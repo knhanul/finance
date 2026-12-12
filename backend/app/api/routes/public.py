@@ -363,3 +363,51 @@ def stock_public(code: str, db: Session = Depends(get_db)) -> dict:
                      "leader": leader_svc.LABELS}
     out["blocked"] = False
     return out
+
+
+# ── 금융 아카이브(v0.6) ─────────────────────────────────────────
+@router.get("/timemachine")
+def timemachine_public(date_: date | None = Query(None, alias="date"), db: Session = Depends(get_db)) -> dict:
+    from app.services import timemachine as tm
+
+    if date_ is None:
+        rng = tm.available_range(db)
+        if not rng["last"]:
+            return {"blocked": False, "available": False}
+        date_ = date.fromisoformat(rng["last"])
+    out = tm.timemachine(db, date_)
+    if out is None:
+        return {"blocked": False, "available": False, "range": tm.available_range(db),
+                "message": "선택한 날짜 이전의 저장된 시장 자료가 없습니다."}
+    hidden_sections: dict[str, list[str]] = {}
+
+    def gate(key: str, datasets: list[str]) -> bool:
+        b = blocked(db, datasets, "public_web")
+        if b:
+            hidden_sections[key] = b
+        return not b
+
+    for m, mk in list(out["markets"].items()):
+        if not gate(f"market_{m}", mk["datasets"]):
+            out["markets"].pop(m)
+        elif mk.get("index") and not gate(f"index_{m}", mk["index"]["datasets"]):
+            mk.pop("index")
+    for key in ("leaders", "themes", "hidden", "macro", "disclosures"):
+        sec = out.get(key)
+        if sec and key in ("macro", "disclosures") and not sec["items"]:
+            continue  # 보여줄 값이 없으면 권한 안내도 하지 않는다
+        if sec and not gate(key, sec["datasets"]):
+            out[key] = None
+    after = out["after"]
+    if blocked(db, [DS_PRICES], "public_web"):
+        after["markets"] = {}
+    if not out["leaders"]:
+        after.pop("leaders", None)
+    if not out["themes"]:
+        after.pop("themes", None)
+    stories = out.pop("_stories")
+    out["stories"] = [{**_story_public(x["story"]), "written": x["written"]} for x in stories
+                      if not blocked(db, list(x["story"].license_scope), "public_web")]
+    out["hidden_sections"] = hidden_sections
+    out |= {"blocked": False, "available": True}
+    return out

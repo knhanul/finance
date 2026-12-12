@@ -11,6 +11,7 @@ const NAV = [
   { href: "/hidden", label: "숨은 상승주" },
   { href: "/flows", label: "돈의 흐름" },
   { href: "/macro", label: "경제 이야기" },
+  { href: "/archive", label: "금융 아카이브" },
   { href: "/stories", label: "지난 이야기" },
 ];
 
