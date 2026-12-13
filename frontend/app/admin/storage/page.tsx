@@ -18,7 +18,7 @@ type Backups = {
   status: string;
   issues: string[];
   latest: { status: string; file: string; size_bytes: number; toc_entries: number; started_at: string; duration_s: number } | null;
-  restore_check: { status: string; dump: string; finished_at: string; tables: number; rows: number; count_diffs: unknown[]; missing_tables: string[] } | null;
+  restore_check: { status: string; dump: string; started_at: string; duration_s: number; tables: number; rows: number; count_diffs: unknown[]; missing_tables: string[] } | null;
   dumps: { file: string; size_bytes: number; modified_at: string; has_sha256: boolean; nas_uploaded_at: string | null }[];
   count: number;
   total_bytes: number;
@@ -104,7 +104,7 @@ export default function StoragePage() {
                     {b.restore_check ? (
                       <span className="flex flex-wrap items-center gap-2">
                         <Status value={b.restore_check.status} />
-                        <span>{fmtDate(b.restore_check.finished_at)}</span>
+                        <span>{fmtDate(b.restore_check.started_at)}</span>
                         <span className="tabular-nums">테이블 {b.restore_check.tables} · 행 {b.restore_check.rows.toLocaleString()} · 차이 {b.restore_check.count_diffs.length} · 누락 {b.restore_check.missing_tables.length}</span>
                       </span>
                     ) : "기록 없음"}
