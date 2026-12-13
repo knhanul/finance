@@ -5,6 +5,7 @@ import type { NextConfig } from "next";
 const backend = process.env.BACKEND_URL ?? "http://localhost:8000";
 
 const nextConfig: NextConfig = {
+  poweredByHeader: false, // 서버 종류 노출 안 함
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {
@@ -17,6 +18,19 @@ const nextConfig: NextConfig = {
   },
   async headers() {
     return [
+      {
+        // 모든 화면: MIME 추측 금지·다른 사이트 iframe 삽입 금지·리퍼러 최소화·불필요한 브라우저 기능 차단.
+        // script-src 는 Next.js 인라인 스크립트 때문에 지정하지 않는다(nonce 도입 시 강화).
+        source: "/:path*",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()" },
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'" },
+          { key: "Strict-Transport-Security", value: "max-age=31536000" },
+        ],
+      },
       {
         source: "/sw.js",
         headers: [

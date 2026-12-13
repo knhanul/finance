@@ -8,6 +8,7 @@
   python -m app.cli run-job <job_type> [json] 대기열을 거치지 않고 즉시 실행(디버그)
   python -m app.cli worker [--once]          Worker
   python -m app.cli scheduler                스케줄러
+  python -m app.cli security-check [--scan DIR] [--env-file .env]  운영 보안 설정·키 노출 점검
 """
 
 from __future__ import annotations
@@ -38,6 +39,9 @@ def main(argv: list[str] | None = None) -> int:
     wk = sub.add_parser("worker")
     wk.add_argument("--once", action="store_true")
     sub.add_parser("scheduler")
+    sc = sub.add_parser("security-check")
+    sc.add_argument("--scan", help="키 형식 문자열을 찾을 디렉터리(예: 저장소 루트)")
+    sc.add_argument("--env-file", default=".env")
     args = ap.parse_args(argv)
 
     if args.cmd == "gen-secret":
@@ -51,6 +55,20 @@ def main(argv: list[str] | None = None) -> int:
 
     settings = get_settings()
     configure_logging(settings.log_level, settings.secret_values())
+    if args.cmd == "security-check":
+        from pathlib import Path
+
+        from app.core.security_check import check_settings, scan_files
+
+        found = check_settings(settings, Path(args.env_file))
+        if args.scan:
+            found += scan_files(Path(args.scan).resolve())
+        mark = {"ok": "  ok ", "warn": " WARN", "fail": " FAIL"}
+        for f in found:
+            print(f"{mark[f.level]}  {f.key:28s} {f.message}")
+        fails = sum(f.level == "fail" for f in found)
+        print(f"결과: 실패 {fails} · 경고 {sum(f.level == 'warn' for f in found)} · 환경 {settings.app_env}")
+        return 1 if fails else 0
     from app.db.session import _factory
 
     sf = _factory()

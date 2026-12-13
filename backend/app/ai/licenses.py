@@ -9,9 +9,9 @@ from sqlalchemy.orm import Session
 
 from app.db.models import DataLicense
 
-Scope = Literal["ai_transfer", "public_web"]
+Scope = Literal["ai_transfer", "public_web", "third_party"]
 OK_VALUES = ("allowed", "conditional")
-SCOPE_LABEL = {"ai_transfer": "외부 AI 전달", "public_web": "공개 웹사이트 제공"}
+SCOPE_LABEL = {"ai_transfer": "외부 AI 전달", "public_web": "공개 웹사이트 제공", "third_party": "제3자 서비스 전송"}
 
 
 def license_status(session: Session, datasets: list[str], scope: Scope) -> dict[str, str]:

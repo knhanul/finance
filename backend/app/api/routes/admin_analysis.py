@@ -439,3 +439,10 @@ def accuracy_run_now(body: AccuracyRunIn, db: Session = Depends(get_db)) -> dict
     from app.services import accuracy
 
     return accuracy.run_dict(accuracy.run_checks(db, body.as_of or today_kst(), days=body.days))
+
+
+@router.get("/license-review")
+def license_review_view(db: Session = Depends(get_db)) -> dict:
+    from app.services import license_review
+
+    return license_review.review(db)
