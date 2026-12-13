@@ -38,7 +38,7 @@ class BaseProvider(ABC):
 - 마스터 파일: 고정폭(코스피 뒤 227자, 코스닥 221자) — 공식 `stocks_info/*.py` 필드 정의를 그대로 사용
 
 ### 공공데이터포털 (`public_data.py`)
-- `https://apis.data.go.kr/1160100/service/{서비스}/{오퍼레이션}`
+- `https://apis.data.go.kr/1160100/{서비스}_V2/{오퍼레이션}_V2` (구 `/service/...` 경로는 폐기되어 `NO_OPENAPI_SERVICE_ERROR` 반환)
 - 인증키: **Decoding 키** 사용. `%` 가 포함된 Encoding 키가 들어오면 자동 디코딩해 이중 인코딩을 방지
 - 인증 오류가 JSON 요청에도 XML 로 오는 경우를 처리. 단건 응답(`item` 이 dict)과 빈 응답(`items: ""`) 처리
 - 오류코드: 20·30·31·32·33 인증, 22 한도 초과, 01·02·04·05 일시 오류, 03 데이터 없음
