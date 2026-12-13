@@ -81,17 +81,74 @@ class LocalRawArchive:
         return gzip.decompress((self.root / relative_path).read_bytes())
 
 
+class NegotiatedAuth(httpx.Auth):
+    """서버의 401 WWW-Authenticate 챌린지에 맞춰 Basic 또는 Digest 인증을 선택한다.
+
+    ipTIME NAS WebDAV 는 Digest 인증만 허용하고, 일반 WebDAV 서버는 Basic 을 쓴다.
+    첫 요청은 인증 없이 보내고, 401 응답의 챌린지가 Digest 이면 Digest, 그 외(Basic)이면
+    Basic 으로 재시도한다. 이후 요청은 확인된 방식을 바로 사용한다.
+    """
+
+    def __init__(self, username: str, password: str):
+        self._basic = httpx.BasicAuth(username, password)
+        self._digest = httpx.DigestAuth(username, password)
+        self.scheme: str | None = None
+
+    @staticmethod
+    def _challenge_scheme(response: httpx.Response) -> str | None:
+        if response.status_code != 401:
+            return None
+        challenges = [h.strip().lower() for h in response.headers.get_list("www-authenticate")]
+        if any(c.startswith("digest") for c in challenges):
+            return "digest"
+        if any(c.startswith("basic") for c in challenges):
+            return "basic"
+        return "basic" if not challenges else None
+
+    def auth_flow(self, request: httpx.Request):
+        if self.scheme == "digest":
+            yield from self._digest.auth_flow(request)
+            return
+        if self.scheme == "basic":
+            yield from self._basic.auth_flow(request)
+            return
+
+        response = yield request
+        scheme = self._challenge_scheme(response)
+        if scheme is None:
+            return
+        self.scheme = scheme
+        if scheme == "digest":
+            flow = self._digest.auth_flow(request)
+            next(flow)  # 이미 보낸 무인증 요청
+            try:
+                authed = flow.send(response)
+            except StopIteration:
+                return
+            follow = yield authed
+            # 챌린지가 갱신(stale nonce 등)되면 Digest 흐름을 이어간다
+            try:
+                again = flow.send(follow)
+            except StopIteration:
+                return
+            yield again
+            return
+        flow = self._basic.auth_flow(request)
+        yield next(flow)
+
+
 class WebDavClient:
-    """NAS WebDAV 최소 클라이언트(PUT/MKCOL/HEAD/PROPFIND)."""
+    """NAS WebDAV 최소 클라이언트(PUT/MKCOL/HEAD/PROPFIND). Basic·Digest 인증 지원."""
 
     def __init__(self, settings: Settings, client: httpx.Client | None = None):
         if not settings.nas_webdav_url:
             raise ValueError("NAS_WEBDAV_URL 미설정")
         self.base = settings.nas_webdav_url.rstrip("/") + "/" + settings.nas_base_path.strip("/")
-        auth = None
+        self.auth: NegotiatedAuth | None = None
         if settings.nas_webdav_username and settings.nas_webdav_password:
-            auth = (settings.nas_webdav_username, settings.nas_webdav_password.get_secret_value())
-        self.client = client or httpx.Client(auth=auth, timeout=60, verify=settings.nas_verify_tls)
+            self.auth = NegotiatedAuth(settings.nas_webdav_username,
+                                       settings.nas_webdav_password.get_secret_value())
+        self.client = client or httpx.Client(auth=self.auth, timeout=60, verify=settings.nas_verify_tls)
         self._known_dirs: set[str] = set()
 
     def url(self, rel: str) -> str:
@@ -123,6 +180,9 @@ class WebDavClient:
 
     def put_stream(self, rel: str, stream: Any, length: int) -> None:
         """큰 파일(DB 백업)을 메모리에 올리지 않고 전송한다."""
+        # 스트리밍 본문은 401 재시도 때 다시 읽을 수 없으므로, 본문 없는 요청으로 인증 방식을 먼저 확인한다.
+        if self.auth is not None and self.auth.scheme is None and self.client.auth is self.auth:
+            self.ping()
         self.ensure_dirs(rel.rsplit("/", 1)[0])
 
         def chunks():
