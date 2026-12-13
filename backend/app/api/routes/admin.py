@@ -502,3 +502,11 @@ def history_reprocess(body: ReprocessIn, db: Session = Depends(get_db), user: st
                                  priority=200, dedupe_key=f"reprocess.public_prices:{body.start}:{end}",
                                  created_by=f"admin:{user}")
     return {"created": created, "job": _job_dict(job) if job else None}
+
+
+# ── 장중 분봉(토스, NAS 읽기 전용) 연결 상태 ───────────────────────────
+@router.get("/intraday/status")
+def intraday_status(settings: Settings = Depends(get_settings)) -> dict:
+    from app.services import intraday as intraday_svc
+
+    return intraday_svc.get_intraday_status(settings)

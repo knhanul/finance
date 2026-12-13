@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { LineChart } from "@/components/charts";
+import { IntradayMarketSection } from "@/components/intraday";
 import { MarketCard } from "@/components/market-blocks";
 import { BlockedNote, Change, Empty, H2, PublicShell } from "@/components/public";
 import Link from "next/link";
@@ -120,6 +121,8 @@ export default function MarketPage() {
           </div>
         )}
       </section>
+
+      <IntradayMarketSection />
 
       {data && Object.entries(data.markets).map(([k, v]) => (
         <section key={k} className="mt-12">

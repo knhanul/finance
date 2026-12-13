@@ -87,6 +87,17 @@ class Settings(BaseSettings):
     collection_source: Literal["server", "external"] = "server"
     backup_dir: Path = Path("/backups")  # backup 서비스가 쓰는 덤프 볼륨(api·worker 는 읽기 전용)
 
+    # ── 장중 분봉(토스, NAS MySQL nuni_market) — 읽기 전용 ──────────────
+    # nuni-trade 가 NAS 에 적재한 1분봉을 읽기만 한다. 미설정이면 장중 분봉 기능만 비활성(다른 기능 영향 없음).
+    market_mysql_host: str | None = None
+    market_mysql_port: int = 3306
+    market_mysql_db: str = "nuni_market"
+    market_mysql_user: str | None = None
+    market_mysql_password: SecretStr | None = None
+    market_mysql_connect_timeout: float = 3.0
+    market_mysql_read_timeout: float = 8.0
+    market_mysql_cache_seconds: float = 30.0
+
     # ── AI 연동 ───────────────────────────────────────────
     # MacBook AI Worker(Pull 방식) 인증 토큰. 미설정 시 /api/ai-worker/* 비활성.
     finance_worker_token: SecretStr | None = None

@@ -52,6 +52,37 @@ ECOS_CANDIDATES: list[dict] = [
 ]
 
 
+# API 수집 제공처(PROVIDER_CLASSES)가 아닌, 외부 수집기가 적재한 데이터를 읽기만 하는 제공처.
+# 관리자 '제공처' 화면에는 나오지 않고, 데이터 이용 권한 관리 대상으로만 쓴다.
+EXTERNAL_PROVIDERS: list[tuple[str, str, str]] = [
+    ("toss", "토스증권 Open API (nuni-trade 수집, NAS 읽기 전용)", "https://openapi.tossinvest.com/openapi-docs/overview.md"),
+]
+EXTERNAL_LICENSE_DATASETS: list[tuple[str, str, str, str]] = [
+    ("toss", "minute_bars", "토스증권 1분봉 시세", "https://openapi.tossinvest.com/openapi-docs/overview.md"),
+]
+
+
+def ensure_external_datasets(session: Session) -> int:
+    """외부 수집 데이터셋의 제공처·이용 권한 행을 없을 때만 추가한다(기존 설정은 덮어쓰지 않음). 추가한 권한 행 수."""
+    for code, name, docs in EXTERNAL_PROVIDERS:
+        if session.get(DataProvider, code) is None:
+            session.add(DataProvider(code=code, name=name, priority=200, settings={"official_docs": docs,
+                                                                                   "external": True}))
+    session.flush()
+    added = 0
+    for provider, dataset, desc, url in EXTERNAL_LICENSE_DATASETS:
+        exists = session.scalar(select(DataLicense).where(
+            DataLicense.provider_code == provider, DataLicense.dataset == dataset))
+        if exists is None:
+            session.add(DataLicense(
+                provider_code=provider, dataset=dataset, description=desc, terms_url=url,
+                notes="이용약관 확인 전. 외부 공개·AI 전달 차단 상태.",
+            ))
+            added += 1
+    session.commit()
+    return added
+
+
 def seed_reference_data(session: Session) -> dict[str, int]:
     added = {"providers": 0, "licenses": 0, "ecos_catalog": 0, "prompts": 0, "algorithms": 0, "themes": 0}
     for code, cls in PROVIDER_CLASSES.items():
@@ -69,6 +100,8 @@ def seed_reference_data(session: Session) -> dict[str, int]:
                 notes="이용약관 확인 전. 외부 공개·AI 전달 차단 상태.",
             ))
             added["licenses"] += 1
+    session.flush()
+    added["licenses"] += ensure_external_datasets(session)
     for c in ECOS_CANDIDATES:
         if session.scalar(select(EconomicIndicatorCatalog).where(EconomicIndicatorCatalog.key == c["key"])) is None:
             session.add(EconomicIndicatorCatalog(

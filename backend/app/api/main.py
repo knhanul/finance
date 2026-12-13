@@ -71,6 +71,23 @@ def create_app() -> FastAPI:
     app.include_router(public.router)
     app.include_router(me.router)
 
+    def _ensure_reference() -> None:
+        # 새로 추가된 외부 데이터셋(토스 1분봉 등)의 이용 권한 행을 없을 때만 넣는다. 실패해도 기동은 계속한다.
+        if settings.app_env == "test":
+            return
+        try:
+            from app.db.session import _factory
+            from app.services.seed import ensure_external_datasets
+
+            with _factory()() as s:
+                n = ensure_external_datasets(s)
+            if n:
+                log.info("외부 데이터셋 이용 권한 %d건 추가(미확인 상태)", n)
+        except Exception as e:  # noqa: BLE001
+            log.warning("외부 데이터셋 권한 행 확인 실패: %s", type(e).__name__)
+
+    app.router.on_startup.append(_ensure_reference)
+
     @app.get("/api/health", tags=["system"])
     def health(db: Session = Depends(get_db)) -> Any:
         # DB 에 닿지 않으면 503 — 리버스 프록시·모니터링이 장애로 판단한다(오류 상세는 노출하지 않음)

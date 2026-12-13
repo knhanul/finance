@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { LineChart } from "@/components/charts";
 import { NetBars } from "@/components/leader-charts";
+import { IntradayStockSection } from "@/components/intraday";
 import { BlockedNote, Change, Empty, H2, PublicShell } from "@/components/public";
 import { WatchButton } from "@/components/watch-button";
 import { type CompanyDetail, fmtKrw, fmtMetric, num, publicApi, RELATION_LABELS } from "@/lib/public";
@@ -91,6 +92,8 @@ export function StockView() {
               </>
             ) : hs.price ? <Hidden note={hs.price} /> : <Empty>수집된 시세가 없습니다.</Empty>}
           </section>
+
+          <IntradayStockSection code={d.stock.code} />
 
           <section>
             <H2 aside={d.hidden ? `${d.hidden.trade_date} 탐색` : undefined}>숨은 상승주 탐색</H2>

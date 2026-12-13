@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.ai.licenses import blocked
 from app.ai.requests import JOB_TYPE_LABELS
 from app.api.deps import get_db
+from app.core.config import Settings, get_settings
 from app.db.models import (
     AiStory,
     EconomicIndicatorCatalog,
@@ -29,6 +30,7 @@ from app.services import backtest as backtest_svc
 from app.services import company as company_svc
 from app.services import flows as flow_svc
 from app.services import hidden as hidden_svc
+from app.services import intraday as intraday_svc
 from app.services import leaders as leader_svc
 from app.services import theme_scores as theme_svc
 from app.services.business_reports import DS_DOCUMENT
@@ -536,3 +538,30 @@ def report_public(report_id: int, db: Session = Depends(get_db)) -> dict:
     out = report_svc.report_dict(rep, shown)
     out |= {"blocked": False, "hidden_sections": hidden_sections, "section_labels": report_svc.SECTION_LABELS}
     return out
+
+
+# ── 장중 분봉(토스, NAS 읽기 전용) ─────────────────────────────────
+@router.get("/intraday/summary")
+def intraday_summary(limit: int = Query(30, ge=1, le=100), db: Session = Depends(get_db),
+                     settings: Settings = Depends(get_settings)) -> dict:
+    ds = [intraday_svc.DS_MINUTE]
+    if blocked(db, ds, "public_web"):
+        return _blocked(ds)
+    db.close()  # NAS 조회 동안 PostgreSQL 연결을 잡고 있지 않는다
+    out = intraday_svc.get_intraday_summary(settings, limit=limit)
+    out.pop("elapsed_ms", None)
+    return {"blocked": False} | out
+
+
+@router.get("/intraday/bars/{code}")
+def intraday_bars(code: str, interval: int = Query(5), limit: int = Query(120, ge=1, le=800),
+                  db: Session = Depends(get_db), settings: Settings = Depends(get_settings)) -> dict:
+    if interval not in intraday_svc.INTERVALS:
+        raise HTTPException(422, "interval 은 1, 5, 15, 30 중 하나")
+    if not intraday_svc.CODE_RE.match(code.strip().upper()):
+        raise HTTPException(422, "종목코드 형식이 아닙니다")
+    ds = [intraday_svc.DS_MINUTE]
+    if blocked(db, ds, "public_web"):
+        return _blocked(ds)
+    db.close()
+    return {"blocked": False} | intraday_svc.get_stock_intraday_bars(settings, code, interval, limit)
