@@ -125,20 +125,11 @@ class PublicDataProvider(BaseProvider):
             data = resp.json()
         except ValueError:
             raise ResponseFormatError(self.code, f"JSON 파싱 실패: {self.mask(text[:200])}", code="JSON") from None
-        r = data.get("response") or {}
-        header = r.get("header") or {}
-        code = str(header.get("resultCode", ""))
-        if code not in ("00", "0", "0000"):
-            raise self._classify(code, header.get("resultMsg", ""))
-        body = r.get("body") or {}
-        total = int(body.get("totalCount") or 0)
-        items_wrap = body.get("items") or {}
-        items: Any = items_wrap.get("item") if isinstance(items_wrap, dict) else []
-        if items is None or items == "":
-            items = []
-        if isinstance(items, dict):  # 단건이면 dict 로 오는 경우
-            items = [items]
-        return list(items), total, resp.content
+        code, msg = result_code(data)
+        if code not in OK_CODES:
+            raise self._classify(code, msg)
+        items, total = json_items(data)
+        return items, total, resp.content
 
     def _classify(self, code: str, msg: str) -> ProviderError:
         msg = self.mask(str(msg))
@@ -196,6 +187,27 @@ class PublicDataProvider(BaseProvider):
         sample = items[0] if items else None
         return ConnectionTestResult(self.code, True, "ok", f"상장종목정보 조회 성공 (totalCount={total})",
                                     EP_LISTED, sample=sample)
+
+
+OK_CODES = ("00", "0", "0000")
+
+
+def result_code(data: dict[str, Any]) -> tuple[str, str]:
+    header = (data.get("response") or {}).get("header") or {}
+    return str(header.get("resultCode", "")), str(header.get("resultMsg", ""))
+
+
+def json_items(data: dict[str, Any]) -> tuple[list[dict[str, Any]], int]:
+    """JSON 응답의 item 목록과 totalCount. 원본 재처리(reprocess)에서도 같은 해석을 쓴다."""
+    body = (data.get("response") or {}).get("body") or {}
+    total = int(body.get("totalCount") or 0)
+    items_wrap = body.get("items") or {}
+    items: Any = items_wrap.get("item") if isinstance(items_wrap, dict) else []
+    if items is None or items == "":
+        items = []
+    if isinstance(items, dict):  # 단건이면 dict 로 오는 경우
+        items = [items]
+    return list(items), total
 
 
 def _parse_xml_error(text: str) -> tuple[str | None, str | None]:

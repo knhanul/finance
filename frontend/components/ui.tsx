@@ -58,6 +58,8 @@ export function statusTone(s: string | null | undefined): keyof typeof TONES {
     case "conditional":
     case "unverified":
     case "warning":
+    case "paused":
+    case "unconfirmed":
       return "warn";
     default:
       return "muted";
@@ -91,6 +93,8 @@ export const STATUS_LABEL: Record<string, string> = {
   rejected: "반려",
   warning: "주의",
   external: "외부 수집",
+  unconfirmed: "미확인 종목",
+  paused: "일시정지",
 };
 
 export function Status({ value }: { value: string | null | undefined }) {

@@ -80,7 +80,34 @@ n8n(KST 일정) ──POST /api/scheduler/jobs (X-Scheduler-Token)──▶ data
 4. 필요한 종목은 `kis.daily_prices` (`adjusted: true`)로 수정주가 보완
 5. `quality.cross_validate`, `quality.missing_scan` 실행 → 누락분 재수집
 
-> 과거 상장폐지 종목은 공공데이터 기준일별 목록에 그 당시 존재하므로, 과거 시세 수집 시 해당 종목도 함께 들어온다(생존자 편향 방지). 단, `stocks` 에 없는 종목은 현재 `skipped_unknown_stock` 으로 건너뛴다 → **v0.2 과제: 과거 기준일 목록으로 마스터 소급 구축.**
+6. (v1.1) 상장폐지 종목 보강: 시세 행에 있으나 `stocks` 에 없는 종목은 **미확인(`status=unconfirmed`)** 으로 자동 등록하고 시세를 저장한다(`stock_master.ensure_from_price_rows`). 이전 버전으로 수집한 기간은 `reprocess.public_prices` 로 보관 원본을 다시 읽어 복구한다(아래).
+7. (v1.1) 분석 이력 일괄 계산: 관리자 「과거 이력 구축」 또는 `history.backfill` 작업(아래).
+
+> 과거 상장폐지 종목은 공공데이터 기준일별 시세에 그 당시 존재하므로 함께 저장해야 생존 편향이 없다.
+> v1.0 까지는 마스터에 없는 종목을 `skipped_unknown_stock` 으로 버렸다. v1.1 부터는 미확인 종목으로 등록한다.
+
+### 4-1. 미확인 종목(`unconfirmed`) 규칙
+
+- 상장폐지로 **단정하지 않는다**(자동 상장폐지 처리 금지 원칙). 이후 `public_data.listed_sync` 목록에 보이면 `listed` 로 바뀌고 `stock_code_history` 에 남는다.
+- `flags`: `source=price_history`, `first_price_date`·`last_price_date`(시세가 관측된 기간).
+- 증권 유형 추정: 이름에 `스팩` → `spac`; 단축코드 끝자리가 0이 아니고 이름이 `우`·`2우B` 등으로 끝나면 `preferred`(‘미래에셋대우’처럼 우로 끝나는 보통주 오판 방지); 나머지 `unknown`(분석 대상에 포함).
+- 현재 상태를 보여주는 화면·수집(상장 종목 수, 사업보고서·재무 수집 대상 등)은 `listed` 만 쓰므로 섞이지 않는다. 과거 날짜 분석(주도주·숨은 상승주·시장 종합)은 그날 시세가 있는 종목을 모두 쓴다.
+
+### 4-2. 원본 재처리 `reprocess.public_prices`
+
+- `storage_objects`(provider `public_data`, dataset `stock_price_info`)의 `as_of` 가 기간 안인 원본을 날짜·수집 순서대로 읽는다. **외부 API 를 호출하지 않으므로** `COLLECTION_SOURCE=external` 에서도 실행된다.
+- 파일 sha256 을 확인하고 다르거나(`hash_mismatch`) 읽을 수 없거나(`bad_files`) 없으면(`missing_files`) 건너뛰고 개수만 남긴다.
+- upsert 이므로 여러 번 돌려도 결과가 같다. 같은 날 파일이 여럿이면 나중에 수집한 값이 남는다.
+- 전체 시장 조회 파일(`basDt`, 종목 지정 없음)에 행이 있던 날만 개장일로 기록한다.
+- `max_days`(기본 120)일씩 처리하고 다음 구간 작업을 우선순위 200 으로 다시 등록한다.
+
+### 4-3. 분석 이력 일괄 계산 `history.backfill`
+
+- 시세 저장일마다 **오래된 날부터** 시장 종합 → 주도주 → 테마 온도 → 숨은 상승주를 계산하고, 끝나면 시장 스냅샷을 전체 재계산한다. ‘신규 진입·발견’ 사건은 직전 계산과 비교해 만들어지므로 순서가 중요하다.
+- 진행 상태는 `system_settings['history_backfill']`. `chunk_days`(기본 20)일씩 작업 하나가 처리하고 다음 묶음을 등록한다(우선순위 200, 일상 작업 뒤). 워커가 멈췄다 다시 떠도 마지막 계산일 다음 날부터 이어진다.
+- 하루·단계 오류는 기록(최대 200건 보관, 건수는 전부)하고 계속한다. 일시정지·재개·취소는 날짜 경계에서 반영된다.
+- AI 해설은 만들지 않는다(`trigger_ai=False`).
+- 한계: 테마 구성 종목과 종목 플래그(관리종목 등)는 **현재 상태**를 쓰므로 과거 날짜 결과에 사후 정보가 일부 섞인다. 시세·점수는 그날까지의 데이터만 쓴다.
 
 ## 5. 실패 처리
 

@@ -28,7 +28,7 @@ erDiagram
         int company_id FK
         date listing_date
         date delisting_date
-        string status "listed/delisted"
+        string status "listed/delisted/unconfirmed"
         jsonb flags "KIS 마스터 원값, 목록 누락 표시"
         jsonb source_seen "제공처별 마지막 확인일"
     }
@@ -206,6 +206,8 @@ erDiagram
 | `data_accuracy_runs` | 데이터 정확성 점검 실행. 기준일·기간(일)·상태(ok·warning·error)·점검별 결과 JSON(상태·건수·예시 행)·소요 ms. 인덱스 `ix_accuracy_runs_as_of` |
 
 DB 백업 NAS 복사 기록은 테이블 대신 `system_settings['backup.nas_uploaded']`(파일 → 복사 시각)에 둔다.
+
+과거 분석 이력 일괄 계산(v1.1) 진행 상태는 `system_settings['history_backfill']`(기간·단계·cursor·완료 일수·오류)에 둔다.
 
 ### 계획 (요구사항 8.3 기준, 구현 단계)
 

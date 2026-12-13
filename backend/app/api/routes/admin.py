@@ -439,3 +439,66 @@ def economic_catalog(db: Session = Depends(get_db)) -> list[dict]:
     rows = db.scalars(select(EconomicIndicatorCatalog).order_by(EconomicIndicatorCatalog.category,
                                                                 EconomicIndicatorCatalog.key))
     return [{c.name: getattr(r, c.name) for c in EconomicIndicatorCatalog.__table__.columns} for r in rows]
+
+
+# ── 과거 이력 구축 ─────────────────────────────────────────────
+class HistoryStartIn(BaseModel):
+    start: date
+    end: date | None = None
+    steps: list[str] | None = None
+    chunk_days: int = Field(20, ge=1, le=250)
+    snapshots: bool = True
+
+
+class HistoryActionIn(BaseModel):
+    action: Literal["pause", "resume", "cancel"]
+
+
+class ReprocessIn(BaseModel):
+    start: date
+    end: date | None = None
+    max_days: int = Field(120, ge=1, le=1000)
+
+
+@router.get("/history")
+def history_status(db: Session = Depends(get_db)) -> dict:
+    from app.services import history_backfill as hb
+
+    return hb.status(db)
+
+
+@router.post("/history/backfill")
+def history_start(body: HistoryStartIn, db: Session = Depends(get_db), user: str = Depends(require_admin)) -> dict:
+    from app.services import history_backfill as hb
+
+    try:
+        return hb.start(db, start=body.start, end=body.end, steps=body.steps, chunk_days=body.chunk_days,
+                        snapshots=body.snapshots, by=f"admin:{user}")
+    except hb.BackfillConflict as e:
+        raise HTTPException(409, str(e)) from None
+    except (LookupError, ValueError) as e:
+        raise HTTPException(400, str(e)) from None
+
+
+@router.post("/history/backfill/action")
+def history_action(body: HistoryActionIn, db: Session = Depends(get_db)) -> dict:
+    from app.services import history_backfill as hb
+
+    try:
+        return hb.set_status(db, body.action)
+    except hb.BackfillConflict as e:
+        raise HTTPException(409, str(e)) from None
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from None
+
+
+@router.post("/history/reprocess")
+def history_reprocess(body: ReprocessIn, db: Session = Depends(get_db), user: str = Depends(require_admin)) -> dict:
+    if body.end and body.start > body.end:
+        raise HTTPException(400, "start 가 end 보다 늦습니다")
+    end = body.end or now_kst().date()
+    job, created = queue.enqueue(db, "reprocess.public_prices",
+                                 {"start": body.start.isoformat(), "end": end.isoformat(), "max_days": body.max_days},
+                                 priority=200, dedupe_key=f"reprocess.public_prices:{body.start}:{end}",
+                                 created_by=f"admin:{user}")
+    return {"created": created, "job": _job_dict(job) if job else None}

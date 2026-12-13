@@ -111,6 +111,18 @@ docker compose exec backup bash -c '/scripts/restore_test.sh "$(ls -1t /backups/
 
 - 실제 복구(운영 DB 덮어쓰기)는 BACKUP_RECOVERY.md 3장 절차대로, **먼저 현재 DB 를 한 번 더 백업**한 뒤 진행한다.
 
+## 6-1. 과거 이력 구축 (최초 1회, 과거 시세 수집이 끝난 뒤)
+
+관리자 「과거 이력 구축」(`/admin/history`). 외부 API·AI 는 호출하지 않는다. 자세한 규칙: [DATA_COLLECTION_POLICY.md](DATA_COLLECTION_POLICY.md) 4장.
+
+1. **과거 시세 수집이 끝날 때까지 기다린다**(진행 중인 백필과 같은 날짜를 동시에 쓰지 않도록).
+2. v1.0 이하 버전으로 수집한 기간이 있으면 「상장폐지 종목 보강(원본 재처리)」을 먼저 실행한다. 끝나면 ‘미확인 종목’ 수가 늘고, 작업 결과의 `skipped_unknown_stock` 이 0 에 가까워야 한다. `hash_mismatch`·`bad_files` 가 있으면 해당 날짜를 `public_data.daily_prices` 로 다시 수집한다.
+3. 「새 일괄 계산」: 시작일은 시세 첫날(기본값), 끝은 비워 두면 최신 시세일. 네 단계 모두 + 스냅샷 재계산. 하루 약 수 초 → 5년(약 1,230거래일)은 수 시간.
+4. 진행률·단계별 소요·오류를 확인한다. 실행 중인데 ‘작업 없음’이면 워커가 중단된 것이므로 워커를 살리고 「재개」.
+5. 끝나면 「계산된 기간」의 단계별 일수가 시세일 수와 비슷한지 본다(시장 스냅샷은 전체 기간을 다시 계산하므로 시세일 수와 같다). 이후 「데이터 정확성」을 한 번 실행한다.
+
+CLI 로도 가능: `docker compose exec api python -m app.cli enqueue history.backfill '{"start":"2021-12-13"}'`
+
 ## 7. 배포(업데이트) 체크리스트
 
 1. 변경 내용·마이그레이션 확인(`docs/CHANGELOG.md`, `backend/alembic/versions`)

@@ -311,7 +311,7 @@ class Stock(TimestampMixin, Base):
     company_id: Mapped[int | None] = mapped_column(ForeignKey("companies.id"))
     listing_date: Mapped[date | None] = mapped_column(Date)
     delisting_date: Mapped[date | None] = mapped_column(Date)
-    # listed | delisted
+    # listed | delisted | unconfirmed(시세에만 보인 과거 종목, v1.1)
     status: Mapped[str] = mapped_column(String(16), default="listed")
     is_suspended: Mapped[bool | None] = mapped_column(Boolean)
     is_administrative: Mapped[bool | None] = mapped_column(Boolean)  # 관리종목

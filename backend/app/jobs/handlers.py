@@ -291,6 +291,36 @@ def run_snapshots(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
     return archive.compute_snapshots(ctx.session)
 
 
+def run_reprocess_prices(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
+    """보관 원본으로 공공데이터 시세 재처리(API 호출 없음). 많으면 max_days 씩 이어서 등록한다."""
+    from app.jobs import queue
+    from app.services import reprocess
+
+    start, end = _date(p, "start"), _date(p, "end", today_kst())
+    max_days = int(p.get("max_days") or 120)
+    if not 1 <= max_days <= 1000:
+        raise ValueError("max_days 는 1~1000")
+    res = reprocess.reprocess_public_prices(ctx.session, ctx.settings, start, end, max_days=max_days)
+    if res["next_start"]:
+        queue.enqueue(ctx.session, "reprocess.public_prices",
+                      {"start": res["next_start"], "end": end.isoformat(), "max_days": max_days},
+                      priority=200, dedupe_key=f"reprocess.public_prices:{res['next_start']}:{end}",
+                      created_by="reprocess")
+    return res
+
+
+def run_history_backfill(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
+    from app.services import history_backfill as hb
+
+    if p.get("run_id"):
+        return hb.run_chunk(ctx.session, str(p["run_id"]))
+    steps = p.get("steps") or None
+    st = hb.start(ctx.session, start=_date(p, "start"), end=_date(p, "end", None) if p.get("end") else None,
+                  steps=steps, chunk_days=int(p.get("chunk_days") or hb.DEFAULT_CHUNK),
+                  snapshots=p.get("snapshots", True) is not False, by="job")
+    return {"run_id": st["id"], "total": st["total"], "queued": True}
+
+
 def run_relations_suggest(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
     from app.services import relations
 
@@ -397,6 +427,11 @@ REGISTRY: dict[str, JobSpec] = {s.job_type: s for s in [
             '"top_n": 20, "horizons": [5,20,60,120]}'),
     JobSpec("archive.snapshots", None, "시장 스냅샷(유사 시장·타임머신·장기 분석용, 전체 이력 재계산)", run_snapshots,
             "{}"),
+    JobSpec("reprocess.public_prices", None, "보관 원본으로 공공데이터 시세 재처리(상장폐지 종목 복구, API 호출 없음)",
+            run_reprocess_prices, '{"start": "YYYY-MM-DD", "end": "YYYY-MM-DD", "max_days": 120}'),
+    JobSpec("history.backfill", None, "과거 분석 이력 일괄 계산(시장 종합·주도주·테마 온도·숨은 상승주 → 스냅샷)",
+            run_history_backfill, '{"start": "YYYY-MM-DD", "end": "...", "steps": ["leaders"], "chunk_days": 20} '
+            '(관리자 > 과거 이력 화면 권장)'),
     JobSpec("relations.suggest", None, "사업보고서 계열회사·타법인 출자 항목으로 기업 관계 제안(검토 대기)",
             run_relations_suggest, '{} 또는 {"codes": ["005930"]}'),
     JobSpec("alerts.generate", None, "관심 종목·테마 변화 알림 만들기(저장된 결과 기준, 공개 권한 확인)", run_alerts,

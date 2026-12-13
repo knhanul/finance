@@ -26,6 +26,7 @@ const NAV = [
   { href: "/admin/stories", label: "콘텐츠 발행" },
   { href: "/admin/licenses", label: "데이터 이용 권한" },
   { href: "/admin/license-review", label: "공개 권한 검토" },
+  { href: "/admin/history", label: "과거 이력 구축" },
   { href: "/admin/storage", label: "저장소" },
 ];
 

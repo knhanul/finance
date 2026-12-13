@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.db.models import DataQualityLog, MarketCalendar, Stock, StockPriceDaily
 from app.providers.kis import KisProvider
 from app.providers.public_data import PublicDataProvider
+from app.services.stock_master import ensure_from_price_rows
 
 log = logging.getLogger(__name__)
 
@@ -84,11 +85,12 @@ def _stock_index(session: Session) -> dict[str, int]:
 def collect_public_data_prices(session: Session, provider: PublicDataProvider, bas_dt: date) -> dict[str, Any]:
     """기준일 전체 종목 시세(원주가). 데이터가 있으면 해당일을 개장일로 기록한다."""
     rows = provider.stock_prices(bas_dt)
+    master = ensure_from_price_rows(session, rows)
     res = upsert_prices(session, rows, provider_code="public_data", adjusted=False,
                         stock_id_for=_stock_index(session))
     if rows:
         _mark_calendar(session, bas_dt, True, "public_data")
-    return {"date": bas_dt.isoformat(), "rows": len(rows), **res}
+    return {"date": bas_dt.isoformat(), "rows": len(rows), "new_unconfirmed_stocks": master["created"], **res}
 
 
 def collect_kis_prices(session: Session, provider: KisProvider, short_code: str, start: date, end: date,

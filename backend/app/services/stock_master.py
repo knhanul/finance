@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import date
 from typing import Any
 
@@ -95,6 +96,73 @@ def sync_from_public_data(session: Session, provider: PublicDataProvider, bas_dt
                 missing += 1
     session.commit()
     return {"items": len(items), "created": created, "updated": updated, "missing": missing}
+
+
+_PREFERRED_NAME = re.compile(r"\d?우[A-C]?(\(전환\))?$")
+
+
+def infer_security_type(name: str | None, short_code: str | None) -> str:
+    """마스터에 없는(과거) 종목의 증권 유형 추정. 보통주 단축코드는 끝자리가 0이다.
+
+    '미래에셋대우'처럼 '우'로 끝나는 보통주가 있어 이름만으로는 판단하지 않는다.
+    """
+    n = (name or "").strip()
+    if "스팩" in n:
+        return "spac"
+    if short_code and short_code[-1:] != "0" and _PREFERRED_NAME.search(n):
+        return "preferred"
+    return "unknown"
+
+
+def ensure_from_price_rows(session: Session, rows: list[dict[str, Any]]) -> dict[str, int]:
+    """시세 행에 있으나 마스터에 없는 종목(주로 상장폐지)을 '미확인(unconfirmed)'으로 등록한다.
+
+    과거 시세 수집에서 상장폐지 종목이 빠지면 생존 편향이 생기므로 시세를 버리지 않기 위함이다.
+    상장폐지로 단정하지 않는다(정책: 자동 상장폐지 처리 금지). 이후 상장종목 동기화에서 보이면 listed 로 바뀐다.
+    flags.first_price_date / last_price_date 로 시세가 관측된 기간을 남긴다.
+    """
+    span: dict[str, list[Any]] = {}
+    for r in rows:
+        isin, code, d = r.get("isin"), r.get("short_code"), r.get("trade_date")
+        if not isin or len(isin) != 12 or not code or d is None:
+            continue
+        cur = span.get(isin)
+        if cur is None:
+            span[isin] = [d, d, r]
+        else:
+            if d < cur[0]:
+                cur[0] = d
+            if d > cur[1]:
+                cur[1] = d
+                cur[2] = r  # 가장 최근 행의 이름·시장을 쓴다
+    if not span:
+        return {"created": 0, "touched": 0}
+    existing = {s.isin: s for s in session.scalars(select(Stock).where(Stock.isin.in_(list(span))))}
+    created = touched = 0
+    for isin, (first, last, r) in span.items():
+        st = existing.get(isin)
+        if st is None:
+            st = Stock(isin=isin, short_code=r["short_code"], name=r.get("name") or r["short_code"],
+                       market=r.get("market"), status="unconfirmed",
+                       security_type=infer_security_type(r.get("name"), r["short_code"]),
+                       flags={"source": "price_history", "first_price_date": first.isoformat(),
+                              "last_price_date": last.isoformat()},
+                       source_seen={"public_data_prices": last.isoformat()})
+            session.add(st)
+            created += 1
+            continue
+        if st.status != "unconfirmed":
+            continue
+        flags = dict(st.flags or {})
+        lo, hi = flags.get("first_price_date"), flags.get("last_price_date")
+        nlo = min(lo, first.isoformat()) if lo else first.isoformat()
+        nhi = max(hi, last.isoformat()) if hi else last.isoformat()
+        if (nlo, nhi) != (lo, hi):
+            flags.update(first_price_date=nlo, last_price_date=nhi)
+            st.flags = flags
+            touched += 1
+    session.flush()
+    return {"created": created, "touched": touched}
 
 
 def sync_from_kis_master(session: Session, provider: KisProvider, markets: tuple[str, ...] = ("KOSPI", "KOSDAQ")
