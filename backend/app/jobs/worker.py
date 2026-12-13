@@ -156,6 +156,7 @@ DEFAULT_SCHEDULE: list[dict[str, Any]] = [
     {"id": "user_alerts", "time": "15:15", "days": "weekdays", "job_type": "alerts.generate", "enabled": True},
     {"id": "daily_report", "time": "15:20", "days": "weekdays", "job_type": "reports.build", "enabled": True,
      "params": {"kind": "daily"}},
+    {"id": "data_accuracy", "time": "15:30", "days": "weekdays", "job_type": "quality.accuracy", "enabled": True},
     {"id": "telegram_daily", "time": "15:40", "days": "weekdays", "job_type": "telegram.briefing", "enabled": True,
      "params": {"kind": "daily"}},
     {"id": "weekly_report", "time": "08:10", "days": "saturday", "job_type": "reports.build", "enabled": True,

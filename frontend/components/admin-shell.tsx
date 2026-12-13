@@ -21,6 +21,7 @@ const NAV = [
   { href: "/admin/theme-scores", label: "테마 온도" },
   { href: "/admin/relations", label: "기업 관계" },
   { href: "/admin/personal", label: "개인화·리포트" },
+  { href: "/admin/accuracy", label: "데이터 정확성" },
   { href: "/admin/ai", label: "AI 작업" },
   { href: "/admin/stories", label: "콘텐츠 발행" },
   { href: "/admin/licenses", label: "데이터 이용 권한" },

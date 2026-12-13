@@ -1218,3 +1218,21 @@ class TelegramDelivery(Base):
     status: Mapped[str] = mapped_column(String(16))  # sent | failed | skipped
     error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# ════════════════════════════════════════════════════════════
+# 정식 서비스 점검 (v1.0)
+# ════════════════════════════════════════════════════════════
+class DataAccuracyRun(Base):
+    """데이터 정확성 점검 실행 기록. 항목별 결과(상태·건수·예시)를 그대로 보관한다."""
+
+    __tablename__ = "data_accuracy_runs"
+    __table_args__ = (Index("ix_accuracy_runs_as_of", "as_of"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    as_of: Mapped[date] = mapped_column(Date)
+    days: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16))  # ok | warning | error
+    checks: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    duration_ms: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

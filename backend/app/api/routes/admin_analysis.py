@@ -407,3 +407,35 @@ def reports_build(body: ReportBuildIn, db: Session = Depends(get_db)) -> dict:
     except LookupError as e:
         raise HTTPException(404, str(e)) from None
     return reports.report_dict(rep)
+
+
+# ── v1.0 데이터 정확성 ─────────────────────────────────────────
+class AccuracyRunIn(BaseModel):
+    as_of: date | None = None
+    days: int = Field(30, ge=1, le=400)
+
+
+@router.get("/accuracy")
+def accuracy_overview(db: Session = Depends(get_db)) -> dict:
+    from app.services import accuracy
+
+    return accuracy.overview(db)
+
+
+@router.get("/accuracy/{run_id}")
+def accuracy_run(run_id: int, db: Session = Depends(get_db)) -> dict:
+    from app.db.models import DataAccuracyRun
+    from app.services import accuracy
+
+    run = db.get(DataAccuracyRun, run_id)
+    if run is None:
+        raise HTTPException(404, "점검 기록이 없습니다")
+    return accuracy.run_dict(run)
+
+
+@router.post("/accuracy/run")
+def accuracy_run_now(body: AccuracyRunIn, db: Session = Depends(get_db)) -> dict:
+    from app.core.timeutil import today_kst
+    from app.services import accuracy
+
+    return accuracy.run_dict(accuracy.run_checks(db, body.as_of or today_kst(), days=body.days))

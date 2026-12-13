@@ -284,6 +284,15 @@ def run_alerts(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
     return alerts.generate_alerts(ctx.session, _base_date(ctx, p))
 
 
+def run_accuracy(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
+    from app.services import accuracy
+
+    days = int(p.get("days", 30))
+    run = accuracy.run_checks(ctx.session, _date(p, "date", today_kst()), days=days, only=p.get("only"))
+    return {"run_id": run.id, "status": run.status,
+            "counts": {c["key"]: c["count"] for c in run.checks if c["count"]}}
+
+
 def run_reports(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
     from app.services import reports
 
@@ -370,6 +379,8 @@ REGISTRY: dict[str, JobSpec] = {s.job_type: s for s in [
             run_relations_suggest, '{} 또는 {"codes": ["005930"]}'),
     JobSpec("alerts.generate", None, "관심 종목·테마 변화 알림 만들기(저장된 결과 기준, 공개 권한 확인)", run_alerts,
             '{"trade_date": "YYYY-MM-DD"} (생략 시 최신 시세일)'),
+    JobSpec("quality.accuracy", None, "데이터 정확성 점검(시세·지수·재무·분석 결과 대조, 읽기 전용)", run_accuracy,
+            '{"date": "YYYY-MM-DD", "days": 30, "only": ["price_ohlc", ...]} (생략 시 오늘·30일)'),
     JobSpec("reports.build", None, "일간·주간 금융 리포트 만들기(저장된 결과 모음)", run_reports,
             '{"kind": "daily|weekly", "trade_date": "YYYY-MM-DD"} (생략 시 최신 시세일)'),
     JobSpec("telegram.briefing", None, "텔레그램 금융 브리핑 발송(금융 전용 봇, 수신 동의 회원만)", run_telegram,
