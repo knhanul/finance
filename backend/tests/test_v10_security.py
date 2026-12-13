@@ -20,7 +20,7 @@ from app.services import license_review
 from tests.conftest import USER_SUB, make_settings, session_cookie
 from tests.test_v05_hidden import HDAYS, seed_hidden
 
-PREFIXES = ("/api/admin", "/api/me", "/api/ai-worker", "/api/public", "/api/auth", "/api/health")
+PREFIXES = ("/api/admin", "/api/me", "/api/ai-worker", "/api/scheduler", "/api/public", "/api/auth", "/api/health")
 # 권한이 없을 때 공개 응답에 숫자로 나오면 안 되는 시세·점수 파생 키
 SENSITIVE_KEYS = {"close", "change_rate", "score", "ret_cw", "ret_eq", "market_cap", "trading_value",
                   "relative_pp", "return_pct", "ret_5", "ret_20", "ret_60", "level", "up_ratio"}
@@ -81,7 +81,12 @@ def test_every_route_is_guarded(sf, tmp_path):
             assert c.request(method, url, headers={"Authorization": "Bearer wrong", "X-Worker-Id": "x"}
                              ).status_code == 401, (method, path)
             checked["worker"] += 1
-    assert checked["admin"] > 80 and checked["me"] >= 10 and checked["worker"] >= 3
+        elif path.startswith("/api/scheduler"):
+            # 토큰 미설정이면 503(비활성), 설정됐으면 토큰 없음·오류 모두 401
+            assert c.request(method, url).status_code in (401, 503), (method, path)
+            assert c.request(method, url, headers={"X-Scheduler-Token": "wrong"}).status_code in (401, 503), (method, path)
+            checked["scheduler"] = checked.get("scheduler", 0) + 1
+    assert checked["admin"] > 80 and checked["me"] >= 10 and checked["worker"] >= 3 and checked.get("scheduler", 0) >= 1
 
 
 def test_public_routes_are_in_license_review():

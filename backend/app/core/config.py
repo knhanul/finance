@@ -88,6 +88,8 @@ class Settings(BaseSettings):
     # ── AI 연동 ───────────────────────────────────────────
     # MacBook AI Worker(Pull 방식) 인증 토큰. 미설정 시 /api/ai-worker/* 비활성.
     finance_worker_token: SecretStr | None = None
+    # n8n 등 외부 스케줄러가 작업을 등록할 때 쓰는 토큰(X-Scheduler-Token). 미설정 시 /api/scheduler/* 비활성.
+    scheduler_api_token: SecretStr | None = None
     # 2안(서버 → OpenClaw Push) 예약 항목 — 현재 미사용. Gateway 는 외부에 노출하지 않는다.
     openclaw_gateway_url: str | None = None
     openclaw_gateway_token: SecretStr | None = None
