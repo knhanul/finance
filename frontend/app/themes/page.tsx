@@ -70,15 +70,15 @@ export default function ThemesPage() {
           <section>
             <H2 aside={`${ok.trade_date} 기준 · ${ok.total_scored}개 테마`}>오늘의 인기 테마</H2>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[600px] text-sm" style={{ fontVariantNumeric: "tabular-nums" }}>
+              <table className="w-full text-sm md:min-w-[600px]" style={{ fontVariantNumeric: "tabular-nums" }}>
                 <thead>
                   <tr className="border-b border-line text-left text-xs text-muted">
                     <th className="py-2 pr-2 font-medium">순위</th>
                     <th className="py-2 pr-2 font-medium">테마</th>
                     <th className="py-2 pr-2 font-medium">온도</th>
-                    <th className="py-2 pr-2 text-right font-medium">5회 전 대비</th>
+                    <th className="hidden py-2 pr-2 text-right font-medium md:table-cell">5회 전 대비</th>
                     <th className="py-2 pr-2 text-right font-medium">시장 대비</th>
-                    <th className="py-2 text-right font-medium">함께 오른 종목</th>
+                    <th className="hidden py-2 text-right font-medium md:table-cell">함께 오른 종목</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -87,9 +87,9 @@ export default function ThemesPage() {
                       <td className="py-2 pr-2 font-semibold">{t.rank}</td>
                       <td className="py-2 pr-2"><Link href={`/themes/${t.slug}`} className="hover:underline">{t.name}</Link><LifeTag t={t} /></td>
                       <td className="py-2 pr-2"><TempBar score={t.score} label={t.name} /></td>
-                      <td className="py-2 pr-2 text-right text-xs"><Delta v={t.delta} /></td>
-                      <td className="py-2 pr-2 text-right"><Change value={t.return_pct} unit="%p" /></td>
-                      <td className="py-2 text-right text-xs text-muted">{t.up_ratio == null ? "—" : `${Math.round(t.up_ratio * 100)}%`} · {t.member_count}종목</td>
+                      <td className="hidden py-2 pr-2 text-right text-xs md:table-cell"><Delta v={t.delta} /></td>
+                      <td className="whitespace-nowrap py-2 pr-2 text-right"><Change value={t.return_pct} unit="%p" /></td>
+                      <td className="hidden py-2 text-right text-xs text-muted md:table-cell">{t.up_ratio == null ? "—" : `${Math.round(t.up_ratio * 100)}%`} · {t.member_count}종목</td>
                     </tr>
                   ))}
                 </tbody>

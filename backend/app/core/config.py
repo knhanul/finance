@@ -23,6 +23,8 @@ class Settings(BaseSettings):
 
     # ── 데이터베이스 ──────────────────────────────────────
     database_url: str = "postgresql+psycopg://nuni:nuni@localhost:5432/nuni"
+    db_pool_size: int = 10
+    db_max_overflow: int = 20
 
     # ── 로그인: 누니 ID(id.nuni.co.kr) 카카오 로그인 ─────────────
     # 별도 관리자 아이디/비밀번호 로그인은 없다. 세션 쿠키 서명에 SECRET_KEY 를 쓴다.

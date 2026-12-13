@@ -19,7 +19,7 @@ from collections import defaultdict
 from datetime import date
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import Float, cast, delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -194,31 +194,35 @@ class _Data:
         self.d = d
         self.dates = sorted([d] + _prev_price_dates(session, d, max_period * 2))
         self.pos = {x: i for i, x in enumerate(self.dates)}
-        q = (select(Stock.id, Stock.short_code, Stock.name, Stock.market, Stock.flags, StockPriceDaily.trade_date,
-                    StockPriceDaily.change_rate, StockPriceDaily.trading_value, StockPriceDaily.market_cap,
-                    StockPriceDaily.close)
-             .join(StockPriceDaily, StockPriceDaily.stock_id == Stock.id)
+        # 성능: 종목 정보(JSONB flags 포함)는 한 번만 읽고, 시세는 필요한 숫자 열만 float 로 받는다
+        universe = (Stock.security_type.in_(LEADER_TYPES), Stock.market.in_(tuple(MARKET_INDEX)))
+        stock_info = {sid: (code, name, market, flags) for sid, code, name, market, flags in session.execute(
+            select(Stock.id, Stock.short_code, Stock.name, Stock.market, Stock.flags).where(*universe))}
+        q = (select(StockPriceDaily.stock_id, StockPriceDaily.trade_date, cast(StockPriceDaily.change_rate, Float),
+                    cast(StockPriceDaily.trading_value, Float), cast(StockPriceDaily.market_cap, Float),
+                    cast(StockPriceDaily.close, Float))
+             .join(Stock, StockPriceDaily.stock_id == Stock.id)
              .where(StockPriceDaily.trade_date.in_(self.dates), StockPriceDaily.provider_code == "public_data",
-                    StockPriceDaily.adjusted.is_(False), Stock.security_type.in_(LEADER_TYPES),
-                    Stock.market.in_(tuple(MARKET_INDEX))))
+                    StockPriceDaily.adjusted.is_(False), *universe))
         self.info: dict[int, dict[str, Any]] = {}
         nd = len(self.dates)
         self.rate: dict[int, list[float | None]] = {}
         self.tv: dict[int, list[float | None]] = {}
         self.cap: dict[int, int] = {}
         self.close: dict[int, float] = {}
-        for sid, code, name, market, flags, td, rate, tv, cap, close in session.execute(q):
+        for sid, td, rate, tv, cap, close in session.execute(q):
             if sid not in self.info:
+                code, name, market, flags = stock_info[sid]
                 self.info[sid] = {"code": code, "name": name, "market": market,
                                   "sector": (flags or {}).get("지수업종중분류")}
                 self.rate[sid] = [None] * nd
                 self.tv[sid] = [None] * nd
             i = self.pos[td]
-            self.rate[sid][i] = float(rate) if rate is not None else None
-            self.tv[sid][i] = float(tv) if tv is not None else None
+            self.rate[sid][i] = rate
+            self.tv[sid][i] = tv
             if td == d:
                 self.cap[sid] = int(cap or 0)
-                self.close[sid] = float(close or 0)
+                self.close[sid] = close or 0.0
         # 기준일 시세가 없는 종목(거래정지·상장폐지)은 제외
         self.today = [sid for sid in self.info if self.tv[sid][-1] is not None]
         self.index_close: dict[str, dict[date, float]] = {}

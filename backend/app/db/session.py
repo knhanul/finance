@@ -12,7 +12,10 @@ from app.core.config import get_settings
 
 @lru_cache
 def get_engine(url: str | None = None) -> Engine:
-    return create_engine(url or get_settings().database_url, pool_pre_ping=True, future=True)
+    s = get_settings()
+    # api 는 동기 엔드포인트를 스레드풀에서 처리하므로 기본(5)보다 넉넉히. 끊긴 연결은 미리 확인·재활용
+    return create_engine(url or s.database_url, pool_pre_ping=True, future=True, pool_size=s.db_pool_size,
+                         max_overflow=s.db_max_overflow, pool_recycle=1800)
 
 
 @lru_cache

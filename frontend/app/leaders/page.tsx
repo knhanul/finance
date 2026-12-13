@@ -35,7 +35,7 @@ function Labels({ labels, map }: { labels: string[]; map: Record<string, string>
 function LeaderTable({ items, labels, rankKey }: { items: LeaderItem[]; labels: Record<string, string>; rankKey: "rank_all" | "rank_market" | "rank_size" }) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[640px] text-sm" style={{ fontVariantNumeric: "tabular-nums" }}>
+      <table className="w-full text-sm md:min-w-[640px]" style={{ fontVariantNumeric: "tabular-nums" }}>
         <thead>
           <tr className="border-b border-line text-left text-xs text-muted">
             <th className="py-2 pr-2 font-medium">순위</th>
@@ -43,8 +43,8 @@ function LeaderTable({ items, labels, rankKey }: { items: LeaderItem[]; labels: 
             <th className="py-2 pr-2 font-medium">종목</th>
             <th className="py-2 pr-2 text-right font-medium">점수</th>
             <th className="py-2 pr-2 text-right font-medium">시장 대비</th>
-            <th className="py-2 pr-2 text-right font-medium">평균 거래대금</th>
-            <th className="py-2 text-right font-medium">지표 확보</th>
+            <th className="hidden py-2 pr-2 text-right font-medium md:table-cell">평균 거래대금</th>
+            <th className="hidden py-2 text-right font-medium md:table-cell">지표 확보</th>
           </tr>
         </thead>
         <tbody>
@@ -58,9 +58,9 @@ function LeaderTable({ items, labels, rankKey }: { items: LeaderItem[]; labels: 
                 <Labels labels={it.labels} map={labels} />
               </td>
               <td className="py-2 pr-2 text-right font-semibold">{num(it.score, 1)}</td>
-              <td className="py-2 pr-2 text-right"><Change value={it.relative_pp} unit="%p" /></td>
-              <td className="py-2 pr-2 text-right text-xs text-muted">{it.trading_value_avg_display}</td>
-              <td className="py-2 text-right text-xs text-muted">{num(it.coverage_pct, 0)}%</td>
+              <td className="whitespace-nowrap py-2 pr-2 text-right"><Change value={it.relative_pp} unit="%p" /></td>
+              <td className="hidden py-2 pr-2 text-right text-xs text-muted md:table-cell">{it.trading_value_avg_display}</td>
+              <td className="hidden py-2 text-right text-xs text-muted md:table-cell">{num(it.coverage_pct, 0)}%</td>
             </tr>
           ))}
         </tbody>

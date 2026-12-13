@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -29,6 +30,8 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    # 공개 화면 JSON(주도주·숨은 상승주는 40–70KB)을 압축해 모바일 전송량을 줄인다
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
     app.include_router(auth.router)
     app.include_router(admin.router)
     app.include_router(ai_worker.router)

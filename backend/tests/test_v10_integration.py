@@ -106,6 +106,10 @@ def test_pipeline_public_api_and_accuracy(idb, tmp_path):
         assert r.status_code == 200, (p, r.status_code, r.text[:200])
         got[p] = r.json()
 
+    # 큰 응답은 gzip 압축(성능)
+    big = c.get("/api/public/leaders", headers={"Accept-Encoding": "gzip"})
+    assert big.headers.get("content-encoding") == "gzip" and len(big.content) > 1024
+
     # 3) 화면 사이 숫자 일치
     with idb() as s:
         ks = {r.trade_date: r for r in s.scalars(select(MarketSnapshot).where(MarketSnapshot.market == "KOSPI"))}

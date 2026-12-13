@@ -86,9 +86,9 @@ export default function MePage() {
             </form>
             {d.stocks.length === 0 ? <Empty>관심 종목이 없습니다.</Empty> : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[640px] text-sm">
+                <table className="w-full text-sm md:min-w-[640px]">
                   <thead className="text-left text-xs text-muted">
-                    <tr className="border-b border-line"><th className="py-2 pr-3">종목</th><th className="pr-3 text-right">종가</th><th className="pr-3 text-right">등락</th><th className="pr-3">주도주 순위</th><th className="pr-3">숨은 상승주</th><th className="pr-3">테마</th><th /></tr>
+                    <tr className="border-b border-line"><th className="py-2 pr-3">종목</th><th className="pr-3 text-right">종가</th><th className="pr-3 text-right">등락</th><th className="pr-3">주도주 순위</th><th className="hidden pr-3 md:table-cell">숨은 상승주</th><th className="hidden pr-3 md:table-cell">테마</th><th /></tr>
                   </thead>
                   <tbody>
                     {d.stocks.map((s) => (
@@ -102,16 +102,16 @@ export default function MePage() {
                         <td className="py-2 pr-3 text-right" style={{ fontVariantNumeric: "tabular-nums" }}>
                           {s.price ? <span title={`${s.price.trade_date} 종가`}>{num(s.price.close, 0)}</span> : hiddenNote(s.hidden_sections?.price ? { p: s.hidden_sections.price } : undefined)}
                         </td>
-                        <td className="py-2 pr-3 text-right">{s.price ? <Change value={s.price.change_rate} /> : <span className="text-muted">—</span>}</td>
+                        <td className="whitespace-nowrap py-2 pr-3 text-right">{s.price ? <Change value={s.price.change_rate} /> : <span className="text-muted">—</span>}</td>
                         <td className="py-2 pr-3">
                           {s.leader ? <span>{s.leader.rank ?? "—"}위{s.leader.ranked ? <span className="text-xs text-muted"> / {s.leader.ranked}</span> : null}{s.leader.labels.length > 0 && <span className="ml-1 text-xs text-muted">{s.leader.labels.join("·")}</span>}</span>
                             : hiddenNote(s.hidden_sections?.leader ? { l: s.hidden_sections.leader } : undefined)}
                         </td>
-                        <td className="py-2 pr-3 text-xs">
+                        <td className="hidden py-2 pr-3 text-xs md:table-cell">
                           {s.hidden ? <>{s.hidden.types.join(", ")}{s.hidden.new.length > 0 && <span className="ml-1 rounded bg-up/10 px-1 text-up">새로 발견</span>}</>
                             : hiddenNote(s.hidden_sections?.hidden ? { h: s.hidden_sections.hidden } : undefined)}
                         </td>
-                        <td className="py-2 pr-3 text-xs">{(s.themes ?? []).map((t, i) => <span key={t.slug}>{i > 0 && ", "}<Link href={`/themes/${t.slug}`} className="hover:underline">{t.name}</Link></span>)}</td>
+                        <td className="hidden py-2 pr-3 text-xs md:table-cell">{(s.themes ?? []).map((t, i) => <span key={t.slug}>{i > 0 && ", "}<Link href={`/themes/${t.slug}`} className="hover:underline">{t.name}</Link></span>)}</td>
                         <td className="py-2 text-right"><button onClick={() => remove("stock", s.code)} className="text-xs text-muted hover:text-ink" aria-label={`${s.name ?? s.code} 관심 해제`}>해제</button></td>
                       </tr>
                     ))}

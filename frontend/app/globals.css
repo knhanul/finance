@@ -23,3 +23,11 @@ body {
 }
 
 table { border-collapse: collapse; }
+
+/* 가로 스크롤 메뉴: 스크롤 막대 숨김(스크롤은 유지) */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { AuthMenu } from "@/components/auth-menu";
+import { PublicNav } from "@/components/public-nav";
 import { num } from "@/lib/public";
 
 const NAV = [
@@ -19,29 +20,24 @@ const NAV = [
 export function PublicShell({ active, children }: { active: string; children: ReactNode }) {
   return (
     <div className="flex min-h-full flex-1 flex-col">
+      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded focus:bg-ink focus:px-3 focus:py-2 focus:text-sm focus:text-white">
+        본문 바로가기
+      </a>
       <header className="border-b border-line">
-        <div className="mx-auto flex w-full max-w-5xl flex-wrap items-end justify-between gap-3 px-5 py-5">
+        <div className="mx-auto grid w-full max-w-5xl grid-cols-[1fr_auto] items-start gap-x-3 gap-y-2 px-5 pt-4 pb-1 md:gap-y-3 md:pt-5 md:pb-4">
           <Link href="/" className="block">
             <span className="block text-[11px] tracking-[0.2em] text-muted">NUNI FINANCE</span>
-            <span className="font-serif text-2xl font-semibold">이야기가 있는 금융</span>
+            <span className="whitespace-nowrap font-serif text-xl font-semibold md:text-2xl">이야기가 있는 금융</span>
           </Link>
-          <div className="flex flex-col items-end gap-2">
-          <AuthMenu />
-          <nav className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-            {NAV.map((n) => (
-              <Link
-                key={n.href}
-                href={n.href}
-                className={active === n.href ? "border-b-2 border-ink pb-1 font-semibold" : "pb-1 text-muted hover:text-ink"}
-              >
-                {n.label}
-              </Link>
-            ))}
-          </nav>
+          <div className="justify-self-end pt-1 md:pt-0">
+            <AuthMenu />
+          </div>
+          <div className="col-span-2">
+            <PublicNav items={NAV} active={active} />
           </div>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-5xl flex-1 px-5 py-8">{children}</main>
+      <main id="main" className="mx-auto w-full max-w-5xl flex-1 px-5 py-6 md:py-8">{children}</main>
       <footer className="border-t border-line">
         <div className="mx-auto max-w-5xl space-y-1 px-5 py-6 text-xs leading-5 text-muted">
           <p>이 사이트의 내용은 정보 제공 목적이며 특정 종목의 매수·매도를 권유하지 않습니다. 투자 판단과 책임은 이용자에게 있습니다.</p>

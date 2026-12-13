@@ -24,7 +24,7 @@ export function AuthMenu() {
   }
   return (
     <div className="flex items-center gap-3 text-xs text-muted">
-      <span className="text-ink">{me.nickname}님</span>
+      <span className="hidden text-ink sm:inline">{me.nickname}님</span>
       <Link href="/me" className="font-semibold text-ink hover:underline">
         내 금융{unread > 0 && <span className="ml-1 rounded-full bg-up px-1.5 text-[10px] font-semibold text-white" aria-label={`읽지 않은 알림 ${unread}개`}>{unread > 99 ? "99+" : unread}</span>}
       </Link>
