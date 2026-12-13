@@ -99,23 +99,23 @@ def test_ai_lease_expiry_requeues_then_fails_after_max_attempts(sf):
 @pytest.mark.db
 def test_scheduler_catches_up_same_day_once_and_survives_state_loss(sf):
     tue_1600 = datetime(2026, 12, 8, 16, 0, tzinfo=KST)  # 화요일
-    fired = scheduler_tick(sf, tue_1600)
+    fired = scheduler_tick(sf, tue_1600, make_settings())
     assert "data_accuracy" in fired and "market_snapshots" in fired  # 늦게 깨어나도 그날 몫은 실행
     assert "weekly_report" not in fired and "dart_financials" not in fired  # 토요일·21:00 작업은 아직
     with sf() as s:
         n_jobs = len(s.scalars(select(DataCollectionJob)).all())
     assert n_jobs == len(fired)
     # 같은 날 다시 깨어나도 다시 등록하지 않는다
-    assert scheduler_tick(sf, tue_1600 + timedelta(minutes=5)) == []
+    assert scheduler_tick(sf, tue_1600 + timedelta(minutes=5), make_settings()) == []
     # 상태 기록이 사라져도(복원·초기화) 같은 날 작업은 dedupe_key 로 중복 등록되지 않는다
     with sf() as s:
         s.delete(s.get(SystemSetting, STATE_KEY))
         s.commit()
-    scheduler_tick(sf, tue_1600 + timedelta(minutes=10))
+    scheduler_tick(sf, tue_1600 + timedelta(minutes=10), make_settings())
     with sf() as s:
         assert len(s.scalars(select(DataCollectionJob)).all()) == n_jobs
     # 다음 날은 다시 실행
-    assert "data_accuracy" in scheduler_tick(sf, tue_1600 + timedelta(days=1))
+    assert "data_accuracy" in scheduler_tick(sf, tue_1600 + timedelta(days=1), make_settings())
 
 
 # ── 헬스체크 ──────────────────────────────────────────────────

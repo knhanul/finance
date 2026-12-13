@@ -17,11 +17,11 @@ from typing import Any
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.config import Settings
+from app.core.config import Settings, get_settings
 from app.core.timeutil import KST, now_kst, now_utc
 from app.db.models import DataProvider, SystemSetting
 from app.jobs import queue
-from app.jobs.handlers import REGISTRY, JobContext
+from app.jobs.handlers import REGISTRY, JobContext, collection_blocked
 from app.providers.base import NotConfiguredError, ProviderError, QuotaExceededError
 
 log = logging.getLogger(__name__)
@@ -43,6 +43,13 @@ def run_one(sf: sessionmaker[Session], settings: Settings, wid: str | None = Non
         if spec is None:
             queue.fail(session, job, f"알 수 없는 작업 유형: {job.job_type}", retryable=False,
                        error_type="unknown_type")
+            return job.id
+        if reason := collection_blocked(settings, job.job_type):
+            # 수집은 n8n 담당 — 이미 대기열에 있던 수집 작업도 외부 API 를 부르지 않고 취소한다
+            job.status, job.finished_at, job.error = "cancelled", now_utc(), reason
+            job.locked_by = job.locked_at = None
+            session.commit()
+            log.info("수집 작업 취소 #%s %s: n8n 담당", job.id, job.job_type)
             return job.id
         if spec.provider:
             prov = session.get(DataProvider, spec.provider)
@@ -224,7 +231,9 @@ def due_entries(schedule: list[dict[str, Any]], state: dict[str, str], now: date
     return out
 
 
-def scheduler_tick(sf: sessionmaker[Session], now: datetime | None = None) -> list[str]:
+def scheduler_tick(sf: sessionmaker[Session], now: datetime | None = None,
+                   settings: Settings | None = None) -> list[str]:
+    settings = settings or get_settings()
     now = (now or now_kst()).astimezone(KST)
     fired: list[str] = []
     with sf() as s:
@@ -236,6 +245,8 @@ def scheduler_tick(sf: sessionmaker[Session], now: datetime | None = None) -> li
             if e["job_type"] not in REGISTRY:
                 log.error("스케줄의 알 수 없는 작업 유형: %s", e["job_type"])
                 continue
+            if collection_blocked(settings, e["job_type"]):
+                continue  # 수집은 n8n 담당(COLLECTION_SOURCE=n8n)
             queue.enqueue(s, e["job_type"], e.get("params") or {}, priority=int(e.get("priority", 50)),
                           dedupe_key=f"sched:{e['id']}:{now.date().isoformat()}",
                           provider_code=REGISTRY[e["job_type"]].provider, created_by="scheduler")
@@ -249,7 +260,7 @@ def scheduler_tick(sf: sessionmaker[Session], now: datetime | None = None) -> li
 
 
 def scheduler_loop(sf: sessionmaker[Session], interval: float = 30.0) -> None:
-    log.info("스케줄러 시작")
+    log.info("스케줄러 시작 (데이터 수집: %s)", get_settings().collection_source)
     while True:
         try:
             fired = scheduler_tick(sf)

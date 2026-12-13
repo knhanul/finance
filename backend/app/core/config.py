@@ -80,6 +80,9 @@ class Settings(BaseSettings):
     nas_webdav_password: SecretStr | None = None
     nas_base_path: str = "finance"
     nas_verify_tls: bool = True
+    # 외부 API 데이터 수집 주체. n8n 이면 서버는 KIS·공공데이터·DART·ECOS 수집 작업을 만들거나 실행하지 않는다
+    # (분석·점검·리포트 등 DB 만 읽는 작업은 그대로). 서버가 직접 수집하려면 server.
+    collection_source: Literal["server", "n8n"] = "n8n"
     backup_dir: Path = Path("/backups")  # backup 서비스가 쓰는 덤프 볼륨(api·worker 는 읽기 전용)
 
     # ── AI 연동 ───────────────────────────────────────────

@@ -8,6 +8,26 @@
 4. 제공처 값이 서로 달라도 덮어쓰지 않는다. 제공처별로 저장하고 우선순위로 선택한다.
 5. 실시간(KIS)과 지연(공공데이터, D+1) 데이터를 구분한다. 공공데이터 시세는 "기준일 종가 확정값"으로 취급한다.
 
+## 1-1. 수집 주체 — n8n (`COLLECTION_SOURCE=n8n`, 기본값)
+
+외부 API 데이터 수집은 **n8n** 이 맡는다. 서버(`worker`·`scheduler`)는 외부 API 를 부르는 수집 작업 14종을 실행하지 않는다.
+
+| 서버에서 막는 수집 작업 | n8n 이 채워야 하는 테이블 |
+|---|---|
+| `public_data.listed_sync`, `kis.master_sync`, `dart.corp_code_sync` | `companies`, `company_identifiers`, `stocks`, `stock_code_history` |
+| `public_data.daily_prices`, `kis.daily_prices` | `stock_prices_daily`(제공처별 행, `provider_code`), `market_calendar` |
+| `kis.index_daily`, `kis.holidays`, `kis.sector_sync` | `market_index_daily`, `market_calendar`, `sector_codes` |
+| `kis.market_flows`, `kis.investor_flows` | `market_investor_flows`, `investor_flows_daily` |
+| `dart.business_reports`, `dart.financials` | `business_reports`, `business_report_sections`, `financial_statements` |
+| `ecos.verify_catalog`, `ecos.collect` | `economic_indicators`, `economic_indicator_revisions` |
+
+- 막는 방식: 스케줄러가 이 작업을 일정에 올리지 않는다. 관리자 화면 등록·재실행은 409, CLI `enqueue`·`run-job` 은 종료 코드 2 로 거부한다. 이미 대기열에 있던 수집 작업은 worker 가 외부 호출 없이 `cancelled` 로 처리한다.
+- **막지 않는 작업:** DB 만 읽는 작업은 그대로 동작한다. 분석(시장 종합·주도주·테마·숨은 상승주·스냅샷)과 점검(`quality.*`·`quality.accuracy`)이 해당한다. 사업보고서 재추출(`dart.business_reports_reparse`), 알림·리포트·텔레그램, AI, NAS·백업 작업도 마찬가지다.
+- **n8n 완료 시각:** 분석 일정이 평일 14:30 부터이므로, n8n 은 그날 수집을 그 전에 끝내야 한다. 늦으면 관리자 「수집 작업」에서 분석 작업을 날짜를 지정해 다시 실행한다.
+- **n8n 이 지킬 형식:** 아래 2장 우선순위와 단위 규칙(원·주·%)을 지킨다. 같은 키(종목·일자·제공처)는 upsert 한다. 데이터 정확성 점검(평일 15:30)이 누락·불일치를 찾아낸다.
+- 관리자 「제공처 → 연결 테스트」는 키 확인용 단건 호출이라 막지 않는다.
+- 서버가 다시 직접 수집하려면 `.env` 에 `COLLECTION_SOURCE=server` 를 넣고 api·worker·scheduler 를 재시작한다.
+
 ## 2. 제공처 우선순위
 
 | 데이터 | 우선 | 다음 | 불일치 처리 |

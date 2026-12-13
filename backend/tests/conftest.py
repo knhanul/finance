@@ -34,6 +34,7 @@ TEST_DB = os.environ.get("TEST_DATABASE_URL", "postgresql+psycopg://nuni@localho
 def make_settings(tmp_path: Path | None = None, **kw) -> Settings:
     base = dict(
         app_env="test",
+        collection_source="server",  # 기존 테스트는 서버 직접 수집 기준. n8n 차단은 test_collection_n8n.py
         database_url=TEST_DB,
         kis_app_key=SecretStr("TESTAPPKEY1234567890"),
         kis_app_secret=SecretStr("TESTAPPSECRET1234567890"),

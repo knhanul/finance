@@ -34,11 +34,12 @@ export default function JobsPage() {
   useEffect(() => {
     api<JobType[]>("/api/admin/job-types").then((t) => {
       setTypes(t);
-      setJobType(t[0]?.job_type ?? "");
+      setJobType(t.find((x) => !x.blocked)?.job_type ?? "");
     });
     api<ScheduleEntry[]>("/api/admin/schedule").then((s) => {
       setSchedule(s);
-      setScheduleText(JSON.stringify(s, null, 2));
+      // blocked 는 화면 표시용 값이라 편집·저장 대상에서 뺀다
+      setScheduleText(JSON.stringify(s.map(({ blocked: _b, ...e }) => e), null, 2));
     });
   }, []);
   useEffect(() => {
@@ -98,12 +99,19 @@ export default function JobsPage() {
       <ErrorNote error={error} />
       {notice && <p className="my-4 rounded border border-ok/30 bg-ok/5 px-3 py-2 text-sm text-ok">{notice}</p>}
 
+      {types.some((t) => t.blocked) && (
+        <p className="my-4 rounded border border-warn/30 bg-warn/5 px-3 py-2 text-sm text-warn">
+          데이터 수집은 n8n 이 담당합니다(<code className="break-all">COLLECTION_SOURCE=n8n</code>). 서버는 KIS·공공데이터·DART·ECOS
+          수집 작업을 등록·실행하지 않고, 대기열에 남은 수집 작업은 실행하지 않고 취소합니다. 분석·점검·리포트 작업은 그대로 동작합니다.
+        </p>
+      )}
+
       <Section title="새 작업 등록">
         <div className="flex flex-col gap-3 border-y border-line bg-white px-4 py-4 md:flex-row md:items-start">
           <select className="rounded border border-line px-2 py-1.5 text-sm" value={jobType} onChange={(e) => setJobType(e.target.value)}>
             {types.map((t) => (
-              <option key={t.job_type} value={t.job_type}>
-                {t.description} ({t.job_type})
+              <option key={t.job_type} value={t.job_type} disabled={!!t.blocked}>
+                {t.blocked ? "[n8n 수집] " : ""}{t.description} ({t.job_type})
               </option>
             ))}
           </select>
@@ -182,7 +190,7 @@ export default function JobsPage() {
               <td className="tabular-nums">{s.time}</td>
               <td>{s.days === "weekdays" ? "평일" : s.days === "saturday" ? "토요일" : "매일"}</td>
               <td>{s.job_type}</td>
-              <td>{s.enabled ? "사용" : "중지"}</td>
+              <td>{s.blocked ? <Status value="n8n" /> : s.enabled ? "사용" : "중지"}</td>
             </tr>
           ))}
         </Table>

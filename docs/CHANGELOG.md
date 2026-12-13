@@ -26,6 +26,13 @@
 - 복구 테스트 7건(멈춘 작업 재대기·AI lease 만료·스케줄러 재시작 중복 방지·헬스체크·백업 상태·NAS 복사(Mock)·실제 `pg_dump`/복원 대조)
 - 문서: [OPERATIONS_MANUAL.md](OPERATIONS_MANUAL.md)(운영 매뉴얼) 신규, BACKUP_RECOVERY 복구 테스트 기록
 
+### 변경 (데이터 수집을 n8n 으로 이관)
+- `COLLECTION_SOURCE=n8n`(기본): 서버는 외부 API 수집 작업 14종(KIS·공공데이터·DART·ECOS)을 실행하지 않는다
+  - 스케줄러는 건너뛴다. 관리자 등록·재실행은 409, CLI `enqueue`·`run-job` 은 종료 코드 2
+  - 대기열에 남은 수집 작업은 worker 가 외부 호출 없이 취소한다
+- 분석·점검·리포트·AI·NAS·백업 작업은 그대로 동작한다. 관리자 「수집 작업」에 안내 문구를 넣고, 수집 작업·일정은 「n8n 수집」으로 표시
+- `COLLECTION_SOURCE=server` 로 되돌리면 서버가 다시 직접 수집한다. 테스트 4건
+
 ### 변경 (NAS WebDAV 인증)
 - WebDAV 인증을 서버 챌린지에 따라 Basic·Digest 자동 선택(ipTIME NAS Digest 대응, `NegotiatedAuth`). 테스트 3건(Mock)
 - DB 백업 스트리밍 업로드 중 Digest nonce 만료(`stale`) 시 파일을 되감아 한 번 재전송(이전에는 `StreamConsumed` 로 실패). 회귀 테스트 1건

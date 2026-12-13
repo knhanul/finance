@@ -31,7 +31,7 @@ from app.db.models import (
     SystemSetting,
 )
 from app.jobs import queue
-from app.jobs.handlers import REGISTRY
+from app.jobs.handlers import REGISTRY, collection_blocked
 from app.jobs.worker import SCHEDULE_KEY, get_schedule
 from app.services.credentials import (
     CredentialStoreError,
@@ -189,9 +189,10 @@ def usage(days: int = Query(7, ge=1, le=90), db: Session = Depends(get_db)) -> l
 
 # ── 작업 ────────────────────────────────────────────────────────
 @router.get("/job-types")
-def job_types() -> list[dict]:
+def job_types(settings: Settings = Depends(get_settings)) -> list[dict]:
     return [{"job_type": s.job_type, "provider": s.provider, "description": s.description,
-             "params_help": s.params_help} for s in REGISTRY.values()]
+             "params_help": s.params_help, "blocked": collection_blocked(settings, s.job_type)}
+            for s in REGISTRY.values()]
 
 
 def _job_dict(j: DataCollectionJob) -> dict[str, Any]:
@@ -218,10 +219,13 @@ class JobIn(BaseModel):
 
 
 @router.post("/jobs")
-def create_job(body: JobIn, db: Session = Depends(get_db), user: str = Depends(require_admin)) -> dict:
+def create_job(body: JobIn, db: Session = Depends(get_db), user: str = Depends(require_admin),
+               settings: Settings = Depends(get_settings)) -> dict:
     spec = REGISTRY.get(body.job_type)
     if spec is None:
         raise HTTPException(400, f"허용되지 않은 작업 유형: {body.job_type}")
+    if reason := collection_blocked(settings, body.job_type):
+        raise HTTPException(409, reason)
     job, created = queue.enqueue(db, body.job_type, body.params, priority=body.priority,
                                  dedupe_key=body.dedupe_key, provider_code=spec.provider,
                                  created_by=f"admin:{user}")
@@ -229,7 +233,10 @@ def create_job(body: JobIn, db: Session = Depends(get_db), user: str = Depends(r
 
 
 @router.post("/jobs/{job_id}/retry")
-def retry_job(job_id: int, db: Session = Depends(get_db)) -> dict:
+def retry_job(job_id: int, db: Session = Depends(get_db), settings: Settings = Depends(get_settings)) -> dict:
+    job = db.get(DataCollectionJob, job_id)
+    if job is not None and (reason := collection_blocked(settings, job.job_type)):
+        raise HTTPException(409, reason)
     try:
         return _job_dict(queue.retry(db, job_id))
     except LookupError:
@@ -255,8 +262,9 @@ def collection_errors(limit: int = Query(100, le=500), db: Session = Depends(get
 
 
 @router.get("/schedule")
-def read_schedule(db: Session = Depends(get_db)) -> list[dict]:
-    return get_schedule(db)
+def read_schedule(db: Session = Depends(get_db), settings: Settings = Depends(get_settings)) -> list[dict]:
+    # blocked: 수집 주체가 n8n 이라 서버 스케줄러가 건너뛰는 항목(저장되는 일정 값에는 넣지 않음)
+    return [{**e, "blocked": bool(collection_blocked(settings, e["job_type"]))} for e in get_schedule(db)]
 
 
 class ScheduleEntry(BaseModel):

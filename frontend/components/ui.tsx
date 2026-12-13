@@ -90,6 +90,7 @@ export const STATUS_LABEL: Record<string, string> = {
   unpublished: "게시 중단",
   rejected: "반려",
   warning: "주의",
+  n8n: "n8n 수집",
 };
 
 export function Status({ value }: { value: string | null | undefined }) {

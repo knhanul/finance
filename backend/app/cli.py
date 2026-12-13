@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import secrets
+import sys
 
 from app.core.config import get_settings
 from app.core.security import configure_logging
@@ -88,17 +89,23 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "enqueue":
         from app.jobs import queue
-        from app.jobs.handlers import REGISTRY
+        from app.jobs.handlers import REGISTRY, collection_blocked
 
         spec = REGISTRY[args.job_type]
+        if reason := collection_blocked(settings, args.job_type):
+            print(reason, file=sys.stderr)
+            return 2
         with sf() as s:
             job, created = queue.enqueue(s, args.job_type, json.loads(args.params), priority=args.priority,
                                          provider_code=spec.provider, created_by="cli")
             print({"job_id": job.id if job else None, "created": created})
         return 0
     if args.cmd == "run-job":
-        from app.jobs.handlers import REGISTRY, JobContext
+        from app.jobs.handlers import REGISTRY, JobContext, collection_blocked
 
+        if reason := collection_blocked(settings, args.job_type):
+            print(reason, file=sys.stderr)
+            return 2
         with sf() as s:
             res = REGISTRY[args.job_type].run(JobContext(s, settings, sf), json.loads(args.params))
             print(json.dumps(res, ensure_ascii=False, default=str, indent=2))

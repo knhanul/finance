@@ -61,7 +61,7 @@ export type Job = {
   created_by: string | null;
   created_at: string;
 };
-export type JobType = { job_type: string; provider: string | null; description: string; params_help: string };
+export type JobType = { job_type: string; provider: string | null; description: string; params_help: string; blocked?: string | null };
 export type ScheduleEntry = {
   id: string;
   time: string;
@@ -70,4 +70,5 @@ export type ScheduleEntry = {
   enabled: boolean;
   params?: Record<string, unknown>;
   priority?: number;
+  blocked?: boolean;
 };

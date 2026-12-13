@@ -21,7 +21,7 @@ export TEST_DATABASE_URL=postgresql+psycopg://user:pass@localhost:5432/nuni_test
 .venv/bin/ruff check app tests
 ```
 
-## 3. 현재 테스트 (225건)
+## 3. 현재 테스트 (229건)
 
 | 파일 | 범위 |
 |---|---|
@@ -50,6 +50,7 @@ export TEST_DATABASE_URL=postgresql+psycopg://user:pass@localhost:5432/nuni_test
 | `test_v10_integration.py` | 전 과정 통합(실제 작업 처리기·공개 API 21개·`/api/me`·화면 간 숫자 일치·gzip), 정확성 점검(정상 통과·OHLC·등락률·휴장일·스냅샷·주도주·재무 오류 주입 감지·최신성·관리자 실행) |
 | `test_v10_security.py` | 전 경로 권한(OpenAPI 전수), 공개 경로 목록 = 권한 검토 목록, 권한 미확인 시 공개 응답 숫자 누출 전수 검사, 보안 헤더·no-store, `security-check` 설정·키 형식 검사, 공개 권한 검토 |
 | `test_v10_recovery.py` | 멈춘 작업 재대기·중복 없음, AI lease 만료·재시도 한도, 스케줄러 늦은 기동·상태 유실 시 중복 없음, 헬스 503, 백업 상태·경고, NAS 복사(Mock)·손상 덤프 거부, 실제 `pg_dump`→`restore_test.sh --strict`→손상 감지(`pg_dump` 있을 때) |
+| `test_collection_n8n.py` | `COLLECTION_SOURCE=n8n` 기본값·수집 작업 14종 구분, 스케줄러 수집 건너뜀(분석은 실행)·server 전환 시 재개, 대기 수집 작업 외부 호출 없이 취소, 관리자 등록·재실행 409·작업 유형/일정 표시, CLI 거부 |
 | `test_webdav_auth.py` | NAS WebDAV Basic·Digest 인증 협상(PROPFIND·PUT), 스트리밍 업로드 전 인증 확인, Digest nonce 만료 시 스트리밍 재전송(본문을 실제로 소비하는 전송 계층으로 검증) |
 | `test_api.py` | 헬스체크, 인증 필요, 제공처 마스킹·미설정 테스트, 작업 등록·중복·취소·재실행, 권한 기본값·검증, 스케줄 검증, 기타 조회 |
 

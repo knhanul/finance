@@ -53,6 +53,23 @@ class JobSpec:
     params_help: str = ""
 
 
+COLLECTION_BLOCKED = ("데이터 수집은 n8n 이 담당합니다(COLLECTION_SOURCE=n8n). "
+                      "서버는 외부 API 수집 작업을 실행하지 않습니다.")
+
+
+def is_collection(job_type: str) -> bool:
+    """외부 API(KIS·공공데이터·DART·ECOS)를 호출하는 수집 작업인가."""
+    spec = REGISTRY.get(job_type)
+    return spec is not None and spec.provider is not None
+
+
+def collection_blocked(settings: Settings, job_type: str) -> str | None:
+    """서버에서 실행하면 안 되는 수집 작업이면 사유를, 아니면 None."""
+    if settings.collection_source == "n8n" and is_collection(job_type):
+        return COLLECTION_BLOCKED
+    return None
+
+
 def _date(p: dict[str, Any], key: str, default: date | None = None) -> date:
     v = p.get(key)
     if v:
