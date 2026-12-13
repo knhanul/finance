@@ -53,7 +53,7 @@ class JobSpec:
     params_help: str = ""
 
 
-COLLECTION_BLOCKED = ("데이터 수집은 n8n 이 담당합니다(COLLECTION_SOURCE=n8n). "
+COLLECTION_BLOCKED = ("데이터 수집은 외부 시스템이 DB 에 직접 넣도록 설정돼 있습니다(COLLECTION_SOURCE=external). "
                       "서버는 외부 API 수집 작업을 실행하지 않습니다.")
 
 
@@ -65,7 +65,7 @@ def is_collection(job_type: str) -> bool:
 
 def collection_blocked(settings: Settings, job_type: str) -> str | None:
     """서버에서 실행하면 안 되는 수집 작업이면 사유를, 아니면 None."""
-    if settings.collection_source == "n8n" and is_collection(job_type):
+    if settings.collection_source == "external" and is_collection(job_type):
         return COLLECTION_BLOCKED
     return None
 

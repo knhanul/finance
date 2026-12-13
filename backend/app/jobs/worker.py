@@ -45,11 +45,11 @@ def run_one(sf: sessionmaker[Session], settings: Settings, wid: str | None = Non
                        error_type="unknown_type")
             return job.id
         if reason := collection_blocked(settings, job.job_type):
-            # 수집은 n8n 담당 — 이미 대기열에 있던 수집 작업도 외부 API 를 부르지 않고 취소한다
+            # 수집은 외부 시스템 담당(external) — 이미 대기열에 있던 수집 작업도 외부 API 를 부르지 않고 취소한다
             job.status, job.finished_at, job.error = "cancelled", now_utc(), reason
             job.locked_by = job.locked_at = None
             session.commit()
-            log.info("수집 작업 취소 #%s %s: n8n 담당", job.id, job.job_type)
+            log.info("수집 작업 취소 #%s %s: 외부 수집(COLLECTION_SOURCE=external)", job.id, job.job_type)
             return job.id
         if spec.provider:
             prov = session.get(DataProvider, spec.provider)
@@ -246,7 +246,7 @@ def scheduler_tick(sf: sessionmaker[Session], now: datetime | None = None,
                 log.error("스케줄의 알 수 없는 작업 유형: %s", e["job_type"])
                 continue
             if collection_blocked(settings, e["job_type"]):
-                continue  # 수집은 n8n 담당(COLLECTION_SOURCE=n8n)
+                continue  # 수집은 외부 시스템 담당(COLLECTION_SOURCE=external)
             queue.enqueue(s, e["job_type"], e.get("params") or {}, priority=int(e.get("priority", 50)),
                           dedupe_key=f"sched:{e['id']}:{now.date().isoformat()}",
                           provider_code=REGISTRY[e["job_type"]].provider, created_by="scheduler")

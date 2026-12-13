@@ -17,7 +17,7 @@ from app.api.deps import get_db
 from app.core.config import Settings, get_settings
 from app.db.models import DataCollectionJob
 from app.jobs import queue
-from app.jobs.handlers import REGISTRY
+from app.jobs.handlers import REGISTRY, collection_blocked
 
 router = APIRouter(prefix="/api/scheduler", tags=["scheduler"])
 
@@ -41,10 +41,14 @@ class SchedulerJobIn(BaseModel):
 
 
 @router.post("/jobs")
-def create_job(body: SchedulerJobIn, db: Session = Depends(get_db), who: str = Depends(require_scheduler)) -> dict:
+def create_job(body: SchedulerJobIn, db: Session = Depends(get_db), who: str = Depends(require_scheduler),
+               settings: Settings = Depends(get_settings)) -> dict:
     spec = REGISTRY.get(body.job_type)
     if spec is None:
         raise HTTPException(400, f"허용되지 않은 작업 유형: {body.job_type}")
+    if reason := collection_blocked(settings, body.job_type):
+        # 외부 수집 설정에서 수집 작업을 받으면 worker 가 취소만 하므로, 등록 단계에서 알려 준다
+        raise HTTPException(409, reason)
     job, created = queue.enqueue(db, body.job_type, body.params, priority=body.priority,
                                  dedupe_key=body.dedupe_key, provider_code=spec.provider,
                                  created_by=f"scheduler:{who}")

@@ -30,7 +30,7 @@
 ## 3. 작업 일정 (KST, 기본값)
 
 관리자 「작업 → 일정」에서 시각·켜기/끄기를 바꿀 수 있다.
-**`COLLECTION_SOURCE=n8n`(기본)이면 아래 표의 외부 API 수집 작업은 서버가 실행하지 않는다.** 해당 작업은 KIS·공공데이터·DART·ECOS 수집으로, 06:00·07:00–07:35·13:30·13:45·14:05·14:10·15:50·21:00 일정이다. 수집은 n8n 이 같은 시각대에 맡는다. 화면에는 「n8n 수집」으로 표시된다([DATA_COLLECTION_POLICY.md](DATA_COLLECTION_POLICY.md) 1-1). 새 버전에 추가된 기본 일정은 기존 설정에 자동으로 더해진다.
+**현재 운영: 아래 외부 API 수집 작업과 시장 종합·주도주·AI 3건은 n8n 이 `/api/scheduler/jobs` 로 실행 시각을 정한다.** 해당 내장 일정 16개는 「중지」 상태이고, 실제 수집은 서버 worker 가 한다. 워크플로 목록은 [DATA_COLLECTION_POLICY.md](DATA_COLLECTION_POLICY.md) 1-1 에 있다. n8n 이 멈추면 해당 내장 일정을 다시 켜거나 수동으로 등록한다. 새 버전에 추가된 기본 일정은 기존 설정에 자동으로 더해진다.
 
 | 시각 | 요일 | 작업 | 내용 |
 |---|---|---|---|
@@ -65,6 +65,7 @@ docker compose exec worker python -m app.cli enqueue analysis.leaders '{"date":"
 |---|---|---|
 | 공개 화면 전체 오류 | `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/health` | 503 이면 DB: `docker compose ps db`, `docker compose logs --tail 100 db`. 디스크 여유(`df -h`) 확인 후 `docker compose restart db` |
 | 작업이 진행되지 않음 | 관리자 「작업」에 `running` 이 오래 남음 | worker 재시작(`docker compose restart worker`). 2시간 지난 running 작업은 자동으로 다시 대기열로 간다 |
+| n8n 일정 작업이 안 생김 | n8n 실행 기록, `data_collection_jobs.created_by='scheduler:n8n'` | 401: 양쪽 `SCHEDULER_API_TOKEN` 확인, 503: 서버 토큰 미설정, 409: `COLLECTION_SOURCE=external` 인지 확인. 급하면 관리자 화면에서 수동 등록 |
 | 정해진 작업이 안 생김 | `docker compose logs --tail 50 scheduler` | scheduler 재시작. 같은 날 안에 재시작하면 놓친 작업을 한 번만 등록한다(**지난 날짜는 소급하지 않음** — 필요한 날짜를 수동 실행) |
 | 제공처 인증 실패 | 관리자 「제공처」 상태 `auth_failed` | 키 만료·오타 확인 후 5장 절차로 교체, 「연결 테스트」 |
 | 호출 한도 초과 | 관리자 「사용량」 | 해당 작업 일정을 늦추거나 `limit` 을 줄인다. 다음 날 자동 재시도 |
@@ -83,6 +84,7 @@ docker compose exec worker python -m app.cli enqueue analysis.leaders '{"date":"
 | KIS·공공데이터·DART·ECOS 키 | 관리자 「제공처 → 키 입력」(암호화 저장) 또는 `.env` | 화면 입력 → 「연결 테스트」. 화면에는 앞 4자리만 보인다. 변경 이력은 「키 변경 기록」 |
 | `CREDENTIAL_ENCRYPTION_KEY` | `.env` | 바꾸면 기존에 화면으로 저장한 키를 읽을 수 없다. **교체 = 새 키로 바꾼 뒤 모든 제공처 키를 다시 입력.** 오프라인 암호화 보관 필수(DB 백업만으로는 복원 불가) |
 | `SECRET_KEY` | `.env` | 바꾸면 모든 로그인 세션이 끊긴다. `python -m app.cli gen-secret` → api 재시작 |
+| `SCHEDULER_API_TOKEN` | 서버 `.env` + n8n 자격증명 「누니금융 스케줄 토큰」 | `openssl rand -hex 32` → 양쪽 같은 값, api 재시작 |
 | `FINANCE_WORKER_TOKEN` | 서버 `.env` + MacBook `finance-ai-worker.env` | 양쪽을 같은 값으로 바꾸고 api·ai-worker 재시작 |
 | `FINANCE_TELEGRAM_BOT_TOKEN` | `.env` | BotFather 에서 **금융 전용 봇** 토큰만 재발급(기존 봇 건드리지 않음) → api·worker 재시작 → 「봇 확인」 |
 | `POSTGRES_PASSWORD` | `.env` + DB | `ALTER ROLE` 로 바꾼 뒤 `.env` 반영, 전 서비스 재시작 |

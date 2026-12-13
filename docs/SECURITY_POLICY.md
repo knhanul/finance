@@ -62,6 +62,7 @@
 - 테스트로 고정: OpenAPI 의 모든 경로가 권한 규칙(관리자·개인·Worker·공개) 중 하나에 속하고 비인증·일반 회원·다른 Origin 요청이 거부되는지, 권한 미확인 상태의 공개 응답에 시세 파생 숫자가 없는지
 - `/api/health` 는 DB 장애 시 503 을 돌려주되 오류 상세(접속 주소 등)는 노출하지 않는다
 - 2026-12-13 점검 결과: pip-audit 알려진 취약점 0, npm audit 0(운영·전체), Git 이력 키 형식 0건
+- 외부 스케줄러 API(`/api/scheduler/jobs`): `SCHEDULER_API_TOKEN` 을 `X-Scheduler-Token` 으로 받아 상수 시간 비교한다. 작업 등록만 할 수 있고, 작업 유형은 `REGISTRY` 로 제한하며, 응답은 no-store 다. 관리자 세션 쿠키로는 쓸 수 없다. n8n 은 Docker 내부망으로 호출한다
 - 요청 빈도 제한(rate limiting)은 앱에 없다. 리버스 프록시(Caddy/Nginx)에서 설정할 것
 
 ## 5. 기능 제한

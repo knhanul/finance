@@ -26,12 +26,19 @@
 - 복구 테스트 7건(멈춘 작업 재대기·AI lease 만료·스케줄러 재시작 중복 방지·헬스체크·백업 상태·NAS 복사(Mock)·실제 `pg_dump`/복원 대조)
 - 문서: [OPERATIONS_MANUAL.md](OPERATIONS_MANUAL.md)(운영 매뉴얼) 신규, BACKUP_RECOVERY 복구 테스트 기록
 
-### 변경 (데이터 수집을 n8n 으로 이관)
-- `COLLECTION_SOURCE=n8n`(기본): 서버는 외부 API 수집 작업 14종(KIS·공공데이터·DART·ECOS)을 실행하지 않는다
-  - 스케줄러는 건너뛴다. 관리자 등록·재실행은 409, CLI `enqueue`·`run-job` 은 종료 코드 2
-  - 대기열에 남은 수집 작업은 worker 가 외부 호출 없이 취소한다
-- 분석·점검·리포트·AI·NAS·백업 작업은 그대로 동작한다. 관리자 「수집 작업」에 안내 문구를 넣고, 수집 작업·일정은 「n8n 수집」으로 표시
-- `COLLECTION_SOURCE=server` 로 되돌리면 서버가 다시 직접 수집한다. 테스트 4건
+### 추가 (n8n 스케줄 트리거)
+- `POST /api/scheduler/jobs`: n8n 등 외부 스케줄러가 `X-Scheduler-Token`(`SCHEDULER_API_TOKEN`)으로 작업을 등록한다
+  - 등록할 수 있는 작업 유형은 `REGISTRY` 로 제한, `dedupe_key` 로 중복 방지, `no-store`. 테스트 8건
+- 운영: n8n 워크플로 3개(17개 작업)가 실행 시각을 정하고, 수집은 서버 worker 가 한다. 겹치는 내장 일정 16개는 중지
+
+### 추가 (수집 주체 설정 `COLLECTION_SOURCE`)
+- `server`(기본): 서버 worker 가 수집한다(내장 스케줄러 또는 n8n 트리거)
+- `external`: 외부 시스템이 DB 에 직접 넣는다. 서버는 외부 API 수집 작업 14종을 실행하지 않는다
+  - 스케줄러는 건너뛴다. 관리자·스케줄러 API 는 409, CLI 는 종료 코드 2
+  - 대기열에 남은 수집 작업은 호출 없이 취소한다
+  - 관리자 「수집 작업」에 「외부 수집」으로 표시한다
+- 처음(`1201df4`)에는 `n8n` 이라는 값이 기본이었으나, 실제 운영 구조(n8n 은 트리거만)와 맞지 않아 배포 전에 기본값을 `server` 로 바꾸고 값 이름을 `external` 로 정정했다. 테스트 5건
+- `security-check` 에 `SCHEDULER_API_TOKEN` 길이 점검(32자 이상) 추가
 
 ### 변경 (NAS WebDAV 인증)
 - WebDAV 인증을 서버 챌린지에 따라 Basic·Digest 자동 선택(ipTIME NAS Digest 대응, `NegotiatedAuth`). 테스트 3건(Mock)

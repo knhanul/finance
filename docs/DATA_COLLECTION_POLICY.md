@@ -8,11 +8,40 @@
 4. 제공처 값이 서로 달라도 덮어쓰지 않는다. 제공처별로 저장하고 우선순위로 선택한다.
 5. 실시간(KIS)과 지연(공공데이터, D+1) 데이터를 구분한다. 공공데이터 시세는 "기준일 종가 확정값"으로 취급한다.
 
-## 1-1. 수집 주체 — n8n (`COLLECTION_SOURCE=n8n`, 기본값)
+## 1-1. 수집 실행 구조 — n8n 트리거 + 서버 worker 수집 (`COLLECTION_SOURCE=server`, 기본값)
 
-외부 API 데이터 수집은 **n8n** 이 맡는다. 서버(`worker`·`scheduler`)는 외부 API 를 부르는 수집 작업 14종을 실행하지 않는다.
+**실행 시각은 n8n 이 정하고, 실제 외부 API 호출과 저장은 서버 worker 가 한다.** 수집 코드의 호출 제한, 재시도, 원본 보관, 마스킹, 교차 검증을 그대로 쓰기 위해서다.
 
-| 서버에서 막는 수집 작업 | n8n 이 채워야 하는 테이블 |
+```
+n8n(KST 일정) ──POST /api/scheduler/jobs (X-Scheduler-Token)──▶ data_collection_jobs ──▶ finance-worker ──▶ KIS·공공데이터·DART·ECOS
+```
+
+- **인증:** `SCHEDULER_API_TOKEN`(.env, 32자 이상 권장)을 `X-Scheduler-Token` 헤더로 보낸다. 토큰이 없거나 틀리면 401, 서버에 토큰이 설정되지 않았으면 503 이다.
+  - 할 수 있는 일은 작업 등록 하나뿐이다. 등록할 수 있는 작업 유형은 관리자 화면과 같은 목록(`REGISTRY`)으로 제한된다. 등록하는 쪽은 `created_by=scheduler:n8n` 으로 기록된다.
+  - n8n 은 Docker 내부망(`http://finance-api:8000`)으로 호출한다. 이 경로를 외부에 공개할 필요는 없다.
+- **중복 방지:** n8n 은 작업·날짜별 `dedupe_key` 를 보낸다. 같은 키의 작업이 대기·실행 중이면 새로 만들지 않는다. 끝난 뒤 같은 키로 다시 보내면 새 작업이 된다.
+- **내장 스케줄러와의 관계:** n8n 이 맡은 작업은 관리자 「수집 작업 → 일정」에서 **중지**로 둔다(현재 16개 중지). 나머지 분석·리포트·백업 일정은 내장 스케줄러가 계속 실행한다.
+
+### n8n 워크플로 (2026-12-13 등록, KST)
+
+| 워크플로 | 요일 | 작업 |
+|---|---|---|
+| `nuniFinanceDaily` | 매일 | 02:00 `nas.sync`(limit 20000), 06:00 `dart.corp_code_sync`, 23:30 `quality.missing_scan` |
+| `nuniFinanceMorning` | 평일 | 07:00 `kis.holidays`, 07:30 `kis.master_sync`, 07:35 `kis.sector_sync`, 08:00 `ecos.collect` 12종(일별 9종 최근 45일, 월별 3종 `ccsi`·`cpi`·`m2` 최근 14개월) |
+| `nuniFinanceAfternoon` | 평일 | 13:30 `public_data.listed_sync`, 13:45 `public_data.daily_prices`, 14:05 `kis.market_flows`, 14:10 `kis.investor_flows`, 14:30 `analysis.market_summary`, 14:35 `analysis.leaders`, 14:40·14:45·14:50 `ai.enqueue`(`market-summary`·`daily-story`·`market-leaders`), 15:50 `kis.index_daily` |
+
+워크플로를 바꾸면 이 표와 관리자 일정의 중지 목록을 함께 맞춘다.
+
+### 외부 직접 수집 모드 (`COLLECTION_SOURCE=external`, 현재 사용 안 함)
+
+외부 시스템이 API 를 직접 호출해 DB 에 넣는 구조로 바꿀 때만 쓴다. 이 모드에서는 외부 API 수집 작업 14종을 서버가 등록하지도 실행하지도 않는다.
+- 막는 방식: 스케줄러는 건너뛴다. 관리자 화면·스케줄러 API 는 409, CLI 는 종료 코드 2 로 거부한다. 이미 대기열에 있던 작업은 worker 가 호출 없이 `cancelled` 로 처리한다.
+- 막는 작업: KIS·공공데이터·DART·ECOS 수집 14종.
+- **주의:** 서버 worker 로 수집 중일 때(예: 과거 시세 백필) 이 모드로 바꾸면 대기열의 수집 작업이 모두 취소된다.
+
+외부 시스템이 채워야 하는 테이블:
+
+| 서버가 막는 작업 | 채워야 하는 테이블 |
 |---|---|
 | `public_data.listed_sync`, `kis.master_sync`, `dart.corp_code_sync` | `companies`, `company_identifiers`, `stocks`, `stock_code_history` |
 | `public_data.daily_prices`, `kis.daily_prices` | `stock_prices_daily`(제공처별 행, `provider_code`), `market_calendar` |
@@ -20,13 +49,6 @@
 | `kis.market_flows`, `kis.investor_flows` | `market_investor_flows`, `investor_flows_daily` |
 | `dart.business_reports`, `dart.financials` | `business_reports`, `business_report_sections`, `financial_statements` |
 | `ecos.verify_catalog`, `ecos.collect` | `economic_indicators`, `economic_indicator_revisions` |
-
-- 막는 방식: 스케줄러가 이 작업을 일정에 올리지 않는다. 관리자 화면 등록·재실행은 409, CLI `enqueue`·`run-job` 은 종료 코드 2 로 거부한다. 이미 대기열에 있던 수집 작업은 worker 가 외부 호출 없이 `cancelled` 로 처리한다.
-- **막지 않는 작업:** DB 만 읽는 작업은 그대로 동작한다. 분석(시장 종합·주도주·테마·숨은 상승주·스냅샷)과 점검(`quality.*`·`quality.accuracy`)이 해당한다. 사업보고서 재추출(`dart.business_reports_reparse`), 알림·리포트·텔레그램, AI, NAS·백업 작업도 마찬가지다.
-- **n8n 완료 시각:** 분석 일정이 평일 14:30 부터이므로, n8n 은 그날 수집을 그 전에 끝내야 한다. 늦으면 관리자 「수집 작업」에서 분석 작업을 날짜를 지정해 다시 실행한다.
-- **n8n 이 지킬 형식:** 아래 2장 우선순위와 단위 규칙(원·주·%)을 지킨다. 같은 키(종목·일자·제공처)는 upsert 한다. 데이터 정확성 점검(평일 15:30)이 누락·불일치를 찾아낸다.
-- 관리자 「제공처 → 연결 테스트」는 키 확인용 단건 호출이라 막지 않는다.
-- 서버가 다시 직접 수집하려면 `.env` 에 `COLLECTION_SOURCE=server` 를 넣고 api·worker·scheduler 를 재시작한다.
 
 ## 2. 제공처 우선순위
 

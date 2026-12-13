@@ -263,7 +263,7 @@ def collection_errors(limit: int = Query(100, le=500), db: Session = Depends(get
 
 @router.get("/schedule")
 def read_schedule(db: Session = Depends(get_db), settings: Settings = Depends(get_settings)) -> list[dict]:
-    # blocked: 수집 주체가 n8n 이라 서버 스케줄러가 건너뛰는 항목(저장되는 일정 값에는 넣지 않음)
+    # blocked: 외부 수집(COLLECTION_SOURCE=external)이라 서버 스케줄러가 건너뛰는 항목(저장되는 일정 값에는 넣지 않음)
     return [{**e, "blocked": bool(collection_blocked(settings, e["job_type"]))} for e in get_schedule(db)]
 
 

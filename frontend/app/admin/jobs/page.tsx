@@ -101,8 +101,9 @@ export default function JobsPage() {
 
       {types.some((t) => t.blocked) && (
         <p className="my-4 rounded border border-warn/30 bg-warn/5 px-3 py-2 text-sm text-warn">
-          데이터 수집은 n8n 이 담당합니다(<code className="break-all">COLLECTION_SOURCE=n8n</code>). 서버는 KIS·공공데이터·DART·ECOS
-          수집 작업을 등록·실행하지 않고, 대기열에 남은 수집 작업은 실행하지 않고 취소합니다. 분석·점검·리포트 작업은 그대로 동작합니다.
+          데이터 수집은 외부 시스템이 DB 에 직접 넣도록 설정돼 있습니다(<code className="break-all">COLLECTION_SOURCE=external</code>).
+          서버는 KIS·공공데이터·DART·ECOS 수집 작업을 등록·실행하지 않고, 대기열에 남은 수집 작업은 실행하지 않고 취소합니다.
+          분석·점검·리포트 작업은 그대로 동작합니다.
         </p>
       )}
 
@@ -111,7 +112,7 @@ export default function JobsPage() {
           <select className="rounded border border-line px-2 py-1.5 text-sm" value={jobType} onChange={(e) => setJobType(e.target.value)}>
             {types.map((t) => (
               <option key={t.job_type} value={t.job_type} disabled={!!t.blocked}>
-                {t.blocked ? "[n8n 수집] " : ""}{t.description} ({t.job_type})
+                {t.blocked ? "[외부 수집] " : ""}{t.description} ({t.job_type})
               </option>
             ))}
           </select>
@@ -183,6 +184,10 @@ export default function JobsPage() {
       </Section>
 
       <Section title="자동 수집 일정 (KST)">
+        <p className="mb-3 text-sm text-muted">
+          n8n 이 <code className="break-all">/api/scheduler/jobs</code> 로 실행 시각을 정하는 작업은 여기서 「중지」로 두어 두 번 등록되지 않게 합니다.
+          같은 <code>dedupe_key</code> 의 작업이 대기·실행 중이면 새로 등록되지 않습니다(끝난 뒤 같은 키로 다시 보내면 새 작업이 됩니다).
+        </p>
         <Table head={["ID", "시각", "요일", "작업", "사용"]}>
           {schedule.map((s) => (
             <tr key={s.id}>
@@ -190,7 +195,7 @@ export default function JobsPage() {
               <td className="tabular-nums">{s.time}</td>
               <td>{s.days === "weekdays" ? "평일" : s.days === "saturday" ? "토요일" : "매일"}</td>
               <td>{s.job_type}</td>
-              <td>{s.blocked ? <Status value="n8n" /> : s.enabled ? "사용" : "중지"}</td>
+              <td>{s.blocked ? <Status value="external" /> : s.enabled ? "사용" : "중지"}</td>
             </tr>
           ))}
         </Table>

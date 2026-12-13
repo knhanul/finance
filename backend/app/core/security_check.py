@@ -53,6 +53,9 @@ def check_settings(s: Settings, env_file: Path | None = None) -> list[Finding]:
     wt = _secret_len(s.finance_worker_token)
     add("worker_token", wt == 0 or wt >= 24, f"FINANCE_WORKER_TOKEN 이 {wt}자로 짧습니다(24자 이상)",
         "AI Worker 토큰 " + ("미설정(AI 작업 비활성)" if wt == 0 else f"{wt}자"), severe=prod)
+    st = _secret_len(s.scheduler_api_token)
+    add("scheduler_token", st == 0 or st >= 32, f"SCHEDULER_API_TOKEN 이 {st}자로 짧습니다(32자 이상)",
+        "스케줄러(n8n) 토큰 " + ("미설정(스케줄러 API 비활성)" if st == 0 else f"{st}자"), severe=prod)
     add("credential_encryption_key", s.credential_encryption_key is not None,
         "CREDENTIAL_ENCRYPTION_KEY 미설정: 관리자 화면에서 API 키 입력 불가(.env 키만 사용)",
         "화면 입력 키 암호화 키 설정됨", severe=False)
