@@ -36,8 +36,9 @@ export default function StoragePage() {
   }, []);
 
   async function check() {
-    const r = await api<{ ok: boolean; status: string | number }>("/api/admin/storage/nas/check", { method: "POST" });
-    setNas(r.ok ? "NAS 연결 정상" : `NAS 연결 실패 (${r.status})`);
+    const r = await api<{ ok: boolean; status: string | number; auth?: string | null }>("/api/admin/storage/nas/check", { method: "POST" });
+    const auth = r.auth ? ` · ${r.auth === "digest" ? "Digest" : "Basic"} 인증` : "";
+    setNas(r.ok ? `NAS 연결 정상${auth}` : `NAS 연결 실패 (${r.status})${auth}`);
   }
 
   return (

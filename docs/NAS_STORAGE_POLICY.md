@@ -46,4 +46,14 @@ NAS_BASE_PATH=finance
 NAS_VERIFY_TLS=true   # NAS 가 자체서명 인증서면 false 대신 CA 를 신뢰시키는 방법을 우선 검토
 ```
 
-관리자 화면 「저장소 → 연결 확인」으로 `PROPFIND` 응답을 확인한다.
+관리자 화면 「저장소 → 연결 확인」으로 `PROPFIND` 응답과 협상된 인증 방식을 확인한다.
+
+### 인증 방식 (Basic·Digest 자동 선택)
+
+- 설정 항목은 따로 없다. 첫 요청은 인증 없이 보내고, NAS 의 `401` 응답(`WWW-Authenticate`)이 Digest 면 Digest, Basic 이면 Basic 으로 다시 보낸다. 이후 요청은 확인된 방식을 처음부터 쓴다(`NegotiatedAuth`).
+- **ipTIME NAS WebDAV 는 Digest 만 허용한다.** 별도 설정 없이 Digest 로 동작한다.
+- 큰 파일(DB 백업)은 메모리에 올리지 않고 스트리밍으로 보낸다. 스트리밍 본문은 401 재시도 때 다시 보낼 수 없으므로,
+  1. 인증 방식이 정해지기 전에는 본문 없는 `PROPFIND` 로 먼저 확인한다.
+  2. 업로드 중 Digest nonce 가 만료돼(`stale=true`) 401 을 받으면, 새 nonce 로 파일을 처음부터 **한 번만** 다시 보낸다.
+- 비밀번호는 로그·화면·오류 메시지에 나오지 않는다. 인증 헤더도 httpx 로그 수준(WARNING)에서는 기록되지 않는다.
+- 검증: `tests/test_webdav_auth.py`(Mock). 실제 ipTIME NAS 연결은 운영 환경에서 「연결 확인」으로 확인한다.

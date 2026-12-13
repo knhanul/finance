@@ -90,3 +90,36 @@ def test_digest_put_and_stream_upload(tmp_path):
     dav2.put_stream("backups/x.dump", io.BytesIO(payload), len(payload))
     assert stored["/dav/VOL1/Nuni-service/finance/backups/x.dump"] == payload
     assert unauth_with_body == 0
+
+
+class _StreamingTransport(httpx.BaseTransport):
+    """실제 연결처럼 요청 본문 스트림을 직접 소비한다(MockTransport 의 req.read() 는 본문을 캐시해 재전송 문제가 드러나지 않음)."""
+
+    def __init__(self, handler):
+        self.handler = handler
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        body = b"".join(request.stream)
+        return self.handler(request, body)
+
+
+def test_stream_upload_survives_stale_digest_nonce(tmp_path):
+    state = {"nonce": "n1"}
+    stored: dict[str, bytes] = {}
+
+    def handler(req: httpx.Request, body: bytes):
+        auth = req.headers.get("authorization") or ""
+        challenge = f'Digest realm="iptime", nonce="{state["nonce"]}", qop="auth", algorithm=MD5'
+        if f'nonce="{state["nonce"]}"' not in auth:
+            return httpx.Response(401, headers={"WWW-Authenticate": challenge + (", stale=true" if auth else "")})
+        if req.method == "PUT":
+            stored[req.url.path] = body
+            return httpx.Response(201)
+        return httpx.Response(207 if req.method == "PROPFIND" else 405)
+
+    dav = WebDavClient(_settings(tmp_path))
+    dav.client = httpx.Client(transport=_StreamingTransport(handler), auth=dav.auth)
+    dav.put_stream("backups/a.dump", io.BytesIO(b"A" * 3000), 3000)
+    state["nonce"] = "n2"  # NAS 가 nonce 를 만료시킴 → 스트리밍 PUT 이 401(stale) 을 받는다
+    dav.put_stream("backups/b.dump", io.BytesIO(b"B" * 3000), 3000)
+    assert stored["/dav/VOL1/Nuni-service/finance/backups/b.dump"] == b"B" * 3000

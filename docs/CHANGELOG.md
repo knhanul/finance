@@ -26,6 +26,11 @@
 - 복구 테스트 7건(멈춘 작업 재대기·AI lease 만료·스케줄러 재시작 중복 방지·헬스체크·백업 상태·NAS 복사(Mock)·실제 `pg_dump`/복원 대조)
 - 문서: [OPERATIONS_MANUAL.md](OPERATIONS_MANUAL.md)(운영 매뉴얼) 신규, BACKUP_RECOVERY 복구 테스트 기록
 
+### 변경 (NAS WebDAV 인증)
+- WebDAV 인증을 서버 챌린지에 따라 Basic·Digest 자동 선택(ipTIME NAS Digest 대응, `NegotiatedAuth`). 테스트 3건(Mock)
+- DB 백업 스트리밍 업로드 중 Digest nonce 만료(`stale`) 시 파일을 되감아 한 번 재전송(이전에는 `StreamConsumed` 로 실패). 회귀 테스트 1건
+- 관리자 「저장소 → 연결 확인」에 협상된 인증 방식 표시
+
 ### 미완료
 - 실제 API 키·OpenClaw·텔레그램·카카오 로그인·운영 NAS 에서의 검증(17장 기준 미충족)
 - 요청 빈도 제한(rate limiting), 웹 화면 CSP `script-src`(nonce), 다크 모드, 웹 푸시, 월간 리포트, 장중 실시간 알림, 원본 재처리 명령

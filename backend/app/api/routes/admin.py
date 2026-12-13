@@ -419,7 +419,9 @@ def nas_check(settings: Settings = Depends(get_settings)) -> dict:
     from app.storage.archive import WebDavClient
 
     try:
-        return WebDavClient(settings).ping()
+        dav = WebDavClient(settings)
+        # 협상된 인증 방식(basic·digest, 인증 없음이면 None)도 함께 알려 준다
+        return {**dav.ping(), "auth": dav.auth.scheme if dav.auth else None}
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "status": "error", "message": type(e).__name__}
 

@@ -189,7 +189,16 @@ class WebDavClient:
             while block := stream.read(1 << 20):
                 yield block
 
-        r = self.client.put(self.url(rel), content=chunks(), headers={"Content-Length": str(length)})
+        start = stream.tell() if stream.seekable() else None
+        try:
+            r = self.client.put(self.url(rel), content=chunks(), headers={"Content-Length": str(length)})
+        except httpx.StreamConsumed:
+            # Digest nonce 가 만료돼(stale) 서버가 401 을 주면 이미 보낸 본문을 다시 보낼 수 없다.
+            # 그 401 로 새 nonce 를 받았으므로, 파일을 처음으로 되감아 한 번만 다시 보낸다.
+            if start is None:
+                raise
+            stream.seek(start)
+            r = self.client.put(self.url(rel), content=chunks(), headers={"Content-Length": str(length)})
         if r.status_code not in (200, 201, 204):
             raise RuntimeError(f"PUT 실패 {rel}: HTTP {r.status_code}")
 
