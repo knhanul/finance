@@ -90,7 +90,7 @@ export default function StocksPage() {
         <span className="self-center text-sm text-muted">{data.total.toLocaleString()}건</span>
       </form>
 
-      <div className="grid gap-8 xl:grid-cols-[1fr_1fr]">
+      <div className="grid grid-cols-1 gap-8 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] [&>*]:min-w-0">
         <Section title="종목">
           <Table head={["코드", "종목명", "시장", "구분", "상태", "DART"]}>
             {data.items.map((s) => (

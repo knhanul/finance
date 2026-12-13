@@ -122,7 +122,7 @@ export default function JobsPage() {
       <Section
         title="작업 목록"
         aside={
-          <div className="flex gap-1 text-xs">
+          <div className="flex flex-wrap gap-1 text-xs">
             {["", "queued", "running", "succeeded", "failed", "cancelled"].map((s) => (
               <button key={s} onClick={() => setFilter(s)} className={`rounded px-2 py-1 ${filter === s ? "bg-ink text-white" : "text-muted"}`}>
                 {s ? `${s} ${counts[s] ?? 0}` : "전체"}

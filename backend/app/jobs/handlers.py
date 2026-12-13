@@ -15,6 +15,7 @@ from app.core.timeutil import today_kst
 from app.db.models import Stock
 from app.services import (
     backtest,
+    backup,
     business_reports,
     daily_prices,
     economic,
@@ -128,6 +129,10 @@ def run_ecos_collect(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
 
 def run_nas_sync(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
     return sync_pending_to_nas(ctx.session, ctx.settings, limit=int(p.get("limit", 500)))
+
+
+def run_backup_nas_upload(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
+    return backup.upload_to_nas(ctx.session, ctx.settings, limit=int(p.get("limit", 10)))
 
 
 def run_kis_index(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
@@ -386,4 +391,5 @@ REGISTRY: dict[str, JobSpec] = {s.job_type: s for s in [
     JobSpec("telegram.briefing", None, "텔레그램 금융 브리핑 발송(금융 전용 봇, 수신 동의 회원만)", run_telegram,
             '{"kind": "daily|weekly", "trade_date": "YYYY-MM-DD"}'),
     JobSpec("nas.sync", None, "원본 파일 NAS 동기화", run_nas_sync, '{"limit": 500}'),
+    JobSpec("backup.nas_upload", None, "DB 백업 덤프 NAS 복사", run_backup_nas_upload, '{"limit": 10}'),
 ]}

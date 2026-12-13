@@ -1,6 +1,36 @@
 # 변경 이력
 
-## [미발행] v0.7 개인화
+## [1.0.0rc1] — 2026-12-13 정식 서비스 후보 (코드 완료, 실키·운영 환경 검증 대기)
+
+### 추가 (① 통합 테스트·데이터 정확성 검증)
+- `data_accuracy_runs`(마이그레이션 0015), `quality.accuracy`(평일 15:30, 읽기 전용): 점검 12종 — 시세 값 범위(OHLC)·등락률 재계산 대조(직전 거래일 종가, 허용 0.15%p)·가격제한폭(±30%, 상장일 제외)·휴장일 시세·최신성(2영업일)·상장 종목 시세 누락(2%)·KIS·공공데이터 교차 검증·지수 값 범위·시장 스냅샷 재계산 대조·주도주 점수·순위 무결성·테마 온도·순위 무결성·재무상태표 항등식(자산=부채+자본, 0.5%)
+- 관리자 「데이터 정확성」(`/api/admin/accuracy`, 수동 실행·결과 상세·예시 행)
+- 통합 테스트: 가짜 시세로 장 마감 후 일정 순서대로 **실제 작업 처리기**를 돌린 뒤 공개 API 21개 응답·화면 간 숫자 일치(주간 리포트 수익률 = 스냅샷 복리)·일부러 넣은 오류 감지 확인
+
+### 변경 (② 성능 최적화·모바일 UX)
+- 주도주 계산의 종목 정보·시세 적재를 한 번에(1일 8.5초 → 4.2초), 숨은 상승주 8.1초 → 2.7초(가짜 데이터 2,600종목×500일 기준)
+- API 응답 gzip(1KB 이상, 숨은 상승주 74KB → 8.7KB), DB 연결 풀 설정(`DB_POOL_SIZE`·`DB_MAX_OVERFLOW`, 30분 재활용)
+- 공개 화면 머리글: 모바일은 메뉴 한 줄 가로 스크롤(현재 메뉴로 자동 스크롤·`aria-current`), 본문 시작 207px → 112px. 본문 바로가기 링크. 표의 보조 열은 모바일에서 숨김
+
+### 추가 (③ 보안 검증·데이터 공개 권한 검토)
+- API 보안 헤더(nosniff·DENY·Referrer-Policy·CSP `default-src 'none'`), 개인·관리자·인증 응답 `Cache-Control: no-store`. 웹 화면 헤더(CSP `frame-ancestors`·`object-src`·`base-uri`·`form-action`, HSTS, Permissions-Policy), `X-Powered-By` 제거
+- `python -m app.cli security-check [--scan DIR]`: 설정 점검(SECRET_KEY·쿠키 Secure·공개 주소·CORS·관리자·Worker 토큰·암호화 키·DB 비밀번호·NAS TLS·텔레그램·로그 수준·`.env` 권한)과 키 형식 문자열 검사(값은 출력하지 않음). 운영에서 `fail` 이 있으면 종료 코드 1
+- 모든 API 경로 권한 테스트(OpenAPI 기준 전수: 관리자 401/403/다른 Origin 403, 개인 401/Origin 403, Worker 401), 권한 미확인 시 공개 응답에 시세 파생 숫자가 없는지 전수 검사
+- 관리자 「공개 권한 검토」(`/api/admin/license-review`): 화면·기능 26개별 필요 데이터셋·권한 충족 여부(open/partial/blocked)와 데이터셋 기록 문제(허용인데 확인일·확인자 없음, 약관 URL 없음, 조건부인데 조건 없음 등)
+
+### 추가 (④ 백업·장애 복구)
+- `backup` 서비스(`scripts/backup/pg_backup.sh --daemon`): 매일 02:30 `pg_dump -Fc` + sha256 + 목록 검증, 보관 14일, 매주 일요일 `restore_test.sh` 로 임시 DB 복원·테이블별 행 수·마이그레이션 버전 대조 후 삭제
+- `backup.nas_upload`(매일 03:00): 덤프를 NAS `finance/backups/postgres/YYYY/MM/` 로 스트리밍 복사(sha256 재확인·원격 크기 대조·중복 전송 방지)
+- 관리자 「저장소 → DB 백업·복구 테스트」(`/api/admin/backups`): 최근 백업·복구 테스트·NAS 복사 상태와 경고(36시간 초과 등)
+- `/api/health` 가 DB 장애 시 503
+- 복구 테스트 7건(멈춘 작업 재대기·AI lease 만료·스케줄러 재시작 중복 방지·헬스체크·백업 상태·NAS 복사(Mock)·실제 `pg_dump`/복원 대조)
+- 문서: [OPERATIONS_MANUAL.md](OPERATIONS_MANUAL.md)(운영 매뉴얼) 신규, BACKUP_RECOVERY 복구 테스트 기록
+
+### 미완료
+- 실제 API 키·OpenClaw·텔레그램·카카오 로그인·운영 NAS 에서의 검증(17장 기준 미충족)
+- 요청 빈도 제한(rate limiting), 웹 화면 CSP `script-src`(nonce), 다크 모드, 웹 푸시, 월간 리포트, 장중 실시간 알림, 원본 재처리 명령
+
+## [0.7.0] — 2026-12-12 개인화
 
 ### 추가 (① 회원·관심 목록·개인 대시보드)
 - 마이그레이션 0014: `users`(누니 ID 회원 ID 기준, 처음 개인 기능을 쓸 때 생성)·`watchlist_items`(종목·테마, 유형별 최대 50)·`user_notifications`·`finance_reports`·`telegram_deliveries`

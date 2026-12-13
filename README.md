@@ -136,6 +136,16 @@ docker compose exec api python -m app.cli enqueue public_data.listed_sync
 4. **텔레그램 브리핑(선택)** — 기존 텔레그램 봇·OpenClaw 설정은 건드리지 않는다. BotFather 에서 **금융 전용 봇을 새로 만들어** 서버 `.env` 에 `FINANCE_TELEGRAM_BOT_TOKEN`·`FINANCE_TELEGRAM_BOT_USERNAME` 을 넣고 api·worker 를 재시작한 뒤, 관리자 「개인화·리포트」의 「봇 확인」으로 연결을 확인한다. 브리핑에는 `public_web` 과 `third_party`(제3자 서비스 전송)가 **모두** 허용된 데이터셋만 실린다. 일간 평일 15:40, 주간 토 09:10(`telegram.briefing`).
 5. **PWA** — HTTPS 로 서비스하면 모바일 브라우저에서 「홈 화면에 추가」로 설치된다. 서비스 워커는 금융 수치·개인 화면을 캐시하지 않는다.
 
+## v1.0 운영 (정식 서비스)
+
+운영 절차 전체는 [docs/OPERATIONS_MANUAL.md](docs/OPERATIONS_MANUAL.md)(매일 확인·작업 일정·장애 대응·키 교체·배포 체크리스트).
+
+1. **백업** — `backup` 서비스가 매일 02:30 DB 를 덤프(sha256·목록 검증, 14일 보관)하고 매주 일요일 임시 DB 에 복원해 대조한다. NAS 가 설정돼 있으면 `backup.nas_upload`(03:00)가 `finance/backups/postgres/` 로 복사한다. 상태는 관리자 「저장소」. 복구 절차: [docs/BACKUP_RECOVERY.md](docs/BACKUP_RECOVERY.md)
+2. **데이터 정확성** — `quality.accuracy`(평일 15:30)가 시세·지수·재무·분석 결과를 12가지로 대조한다. 관리자 「데이터 정확성」
+3. **보안 점검** — 배포 전 `docker compose exec api python -m app.cli security-check` 가 fail 0 이어야 한다. 요청 빈도 제한은 리버스 프록시에서 설정
+4. **공개 권한 검토** — 관리자 「공개 권한 검토」에서 기능별로 필요한 데이터 권한과 확인 기록을 점검한 뒤 공개한다
+5. **헬스체크** — `/api/health` 는 DB 장애 시 503
+
 ## 개발
 
 ```bash

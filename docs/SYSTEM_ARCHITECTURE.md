@@ -25,13 +25,16 @@
 | `api` | uvicorn | 관리자 API, (v0.2) 공개 API | 화면만 중단, 수집은 계속 |
 | `worker` | `python -m app.cli worker` | 작업 대기열 처리 | 작업이 대기열에 쌓였다가 재기동 시 처리 |
 | `scheduler` | `python -m app.cli scheduler` | 일정에 따라 작업 등록 | 자동 수집만 멈춤, 수동 등록 가능 |
+| `backup` | postgres:16 + `scripts/backup/pg_backup.sh --daemon` | 매일 DB 덤프·주간 복원 테스트(v1.0) | 백업만 멈춤, 관리자 「저장소」에 36시간 경고 |
 | `web` | next start | 관리자/사용자 화면 | 화면만 중단 |
 
 - 각 프로세스는 상태를 PostgreSQL에만 두므로 독립적으로 재시작·복구할 수 있다.
 - Worker 를 여러 개 띄워도 `SELECT … FOR UPDATE SKIP LOCKED` 로 같은 작업을 중복 실행하지 않는다.
 - Worker 가 비정상 종료해 `running` 으로 남은 작업은 2시간 후 자동으로 `queued` 로 되돌린다.
 - **AI 서버(MacBook)가 중단되어도** 수집·화면은 영향이 없다(v0.2부터 AI 작업만 대기).
-- **NAS 연결이 끊기면** 원본은 로컬 스풀에 `pending` 상태로 남고, 다음 `nas.sync` 에서 재전송된다.
+- **NAS 연결이 끊기면** 원본은 로컬 스풀에 `pending` 상태로 남고, 다음 `nas.sync` 에서 재전송된다. DB 백업 덤프도 로컬 `backups` 볼륨에 남고 `backup.nas_upload` 가 다시 보낸다.
+- AI Worker 가 응답하지 않으면 lease 만료 후 재대기, 재시도 한도를 넘으면 실패 처리한다. 스케줄러는 같은 날 늦게 깨어나도 그날 작업을 한 번만 등록한다(`dedupe_key`).
+- `/api/health` 는 DB 에 닿지 않으면 503 — 리버스 프록시·외부 모니터링에서 장애 판단에 쓴다. 운영 절차는 [OPERATIONS_MANUAL.md](OPERATIONS_MANUAL.md).
 
 ## 3. 데이터 흐름 (v0.1)
 

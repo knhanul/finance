@@ -199,6 +199,14 @@ erDiagram
 | `finance_reports` | 일간·주간 리포트. 기간·제목·섹션 JSON(계산 결과와 데이터셋)·버전 `rp-1`. 유니크 (종류, 기간 끝) |
 | `telegram_deliveries` | 텔레그램 발송 기록. 회원·종류·기간(유니크)·상태·오류(토큰 미포함). 메시지 본문은 저장하지 않음 |
 
+### 품질 (v1.0, 마이그레이션 0015)
+
+| 테이블 | 설명 |
+|---|---|
+| `data_accuracy_runs` | 데이터 정확성 점검 실행. 기준일·기간(일)·상태(ok·warning·error)·점검별 결과 JSON(상태·건수·예시 행)·소요 ms. 인덱스 `ix_accuracy_runs_as_of` |
+
+DB 백업 NAS 복사 기록은 테이블 대신 `system_settings['backup.nas_uploaded']`(파일 → 복사 시각)에 둔다.
+
 ### 계획 (요구사항 8.3 기준, 구현 단계)
 
 | 그룹 | 테이블 | 단계 |

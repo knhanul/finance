@@ -57,6 +57,7 @@ export function statusTone(s: string | null | undefined): keyof typeof TONES {
     case "not_configured":
     case "conditional":
     case "unverified":
+    case "warning":
       return "warn";
     default:
       return "muted";
@@ -88,6 +89,7 @@ export const STATUS_LABEL: Record<string, string> = {
   published: "게시됨",
   unpublished: "게시 중단",
   rejected: "반려",
+  warning: "주의",
 };
 
 export function Status({ value }: { value: string | null | undefined }) {
@@ -123,7 +125,7 @@ export function ErrorNote({ error }: { error: string | null }) {
 export function Section({ title, children, aside }: { title: string; children: ReactNode; aside?: ReactNode }) {
   return (
     <section className="mb-10">
-      <div className="mb-3 flex items-baseline justify-between">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-base font-semibold">{title}</h2>
         {aside}
       </div>

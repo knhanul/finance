@@ -29,7 +29,7 @@ services:
     build: ./backend
     env_file: .env
     restart: unless-stopped
-    volumes: [rawdata:/data]
+    volumes: [rawdata:/data, "backups:/backups:ro"]
     depends_on:
       migrate: { condition: service_completed_successfully }
     ports: ["127.0.0.1:8000:8000"]
@@ -39,7 +39,7 @@ services:
     env_file: .env
     restart: unless-stopped
     command: ["python", "-m", "app.cli", "worker"]
-    volumes: [rawdata:/data]
+    volumes: [rawdata:/data, "backups:/backups:ro"]
     depends_on:
       migrate: { condition: service_completed_successfully }
 
@@ -50,6 +50,27 @@ services:
     command: ["python", "-m", "app.cli", "scheduler"]
     depends_on:
       migrate: { condition: service_completed_successfully }
+
+  # 매일 pg_dump(-Fc) + sha256 + 목록 검증, 주 1회 임시 DB 복원 테스트.
+  # NAS 전송은 worker 의 backup.nas_upload 작업이 담당한다(읽기 전용 마운트).
+  backup:
+    image: postgres:16
+    env_file: .env
+    restart: unless-stopped
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB}
+      BACKUP_DIR: /backups
+      TZ: Asia/Seoul
+    volumes:
+      - backups:/backups
+      - ./scripts/backup:/scripts:ro
+    entrypoint: ["/bin/bash"]
+    command: ["/scripts/pg_backup.sh", "--daemon"]
+    depends_on:
+      db: { condition: service_healthy }
 
   web:
     build:
@@ -62,3 +83,4 @@ services:
 volumes:
   pgdata:
   rawdata:   # 원본 데이터 로컬 스풀. NAS 동기화 작업이 WebDAV 로 전송한다.
+  backups:   # DB 백업 덤프(로컬 보관 BACKUP_KEEP_DAYS 일). NAS 에도 복사한다.

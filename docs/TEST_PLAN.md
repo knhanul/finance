@@ -21,7 +21,7 @@ export TEST_DATABASE_URL=postgresql+psycopg://user:pass@localhost:5432/nuni_test
 .venv/bin/ruff check app tests
 ```
 
-## 3. 현재 테스트 (204건)
+## 3. 현재 테스트 (221건)
 
 | 파일 | 범위 |
 |---|---|
@@ -47,6 +47,9 @@ export TEST_DATABASE_URL=postgresql+psycopg://user:pass@localhost:5432/nuni_test
 | `test_v07_personal.py` | 회원 생성·관심 목록(중복·없는 종목·잘못된 유형)·설정 검증·대시보드 섹션 권한 숨김·알림 본문 권한 재확인·`/api/me` 인증·Origin 확인·개인 데이터 삭제 |
 | `test_v07_alerts.py` | 가격 변동(회원별 기준)·테마 생애주기·사업보고서 알림, 권한 차단·회원별 결과·중복 방지, 일괄 작업 (주도주 사건·숨은 상승주 신규 알림은 전용 테스트 없음) |
 | `test_v07_reports_telegram.py` | 일간·주간 리포트 기간·섹션·공개 권한, `weekly-story` 요청, 텔레그램 연결 코드(해시·만료·잘못된 코드)·`/stop`·브리핑 권한(`third_party`)·중복 발송 방지·403 자동 해제·토큰 마스킹(Mock) |
+| `test_v10_integration.py` | 전 과정 통합(실제 작업 처리기·공개 API 21개·`/api/me`·화면 간 숫자 일치·gzip), 정확성 점검(정상 통과·OHLC·등락률·휴장일·스냅샷·주도주·재무 오류 주입 감지·최신성·관리자 실행) |
+| `test_v10_security.py` | 전 경로 권한(OpenAPI 전수), 공개 경로 목록 = 권한 검토 목록, 권한 미확인 시 공개 응답 숫자 누출 전수 검사, 보안 헤더·no-store, `security-check` 설정·키 형식 검사, 공개 권한 검토 |
+| `test_v10_recovery.py` | 멈춘 작업 재대기·중복 없음, AI lease 만료·재시도 한도, 스케줄러 늦은 기동·상태 유실 시 중복 없음, 헬스 503, 백업 상태·경고, NAS 복사(Mock)·손상 덤프 거부, 실제 `pg_dump`→`restore_test.sh --strict`→손상 감지(`pg_dump` 있을 때) |
 | `test_api.py` | 헬스체크, 인증 필요, 제공처 마스킹·미설정 테스트, 작업 등록·중복·취소·재실행, 권한 기본값·검증, 스케줄 검증, 기타 조회 |
 
 ## 4. 요구사항 17장 완료 기준 대비 (v0.1)
@@ -69,7 +72,7 @@ export TEST_DATABASE_URL=postgresql+psycopg://user:pass@localhost:5432/nuni_test
 | 모바일·데스크톱 화면 | ⚠️ 데스크톱 점검, 모바일 레이아웃 반응형 구현(실기기 미점검) |
 | 데이터 공개 권한 적용 | ✅ AI 전달·공개 화면·발행·주도주·수급에 적용(v0.2~v0.3, 테스트) |
 | 비밀정보 노출 검사 | ✅ 테스트(마스킹·사용량 기록·원본 메타) |
-| 백업·복구 | ❌ 절차 문서화만([BACKUP_RECOVERY.md](BACKUP_RECOVERY.md)) |
+| 백업·복구 | ⚠️ v1.0: 자동화·복원 대조 구현, 로컬 PostgreSQL 실제 덤프·복원 성공(가짜 데이터). 운영 서버·실제 NAS 미실시([BACKUP_RECOVERY.md](BACKUP_RECOVERY.md)) |
 
 ## 5. 수동 점검 기록
 
@@ -81,3 +84,6 @@ export TEST_DATABASE_URL=postgresql+psycopg://user:pass@localhost:5432/nuni_test
 - 2026-12-12 (v0.4②): 가짜 기업·가짜 사업보고서로 관리자 「테마」 화면에서 HBM 테마에 종목 연결·점수 입력·원문 근거 등록 → 원문에 없는 문장은 거부 확인. 1280px·390px 가로 넘침 없음. 스모크 DB 삭제
 - 2026-12-12 (v0.4④⑤): 로컬 PostgreSQL 에 **명백한 가짜 데이터**(“가짜테마600000”, “가짜 로봇” 등 테마 7개, 45거래일)로 25거래일 온도 일괄 계산 → 공개 권한(가짜 DB 에서만) 허용 후 홈 「오늘의 인기 테마」·/themes(관계도 호버 툴팁)·/themes/[slug] 확인, 관리자 「테마 온도」에서 계산 실행(누니 ID 세션 쿠키를 테스트용으로 발급). 1280px·390px 가로 넘침 없음, 콘솔 오류 0건. 실제 AI 해설 생성·Kakao 로그인 화면 흐름은 미확인. 스모크 DB 삭제
 - 2026-12-12 (v0.7): 로컬 PostgreSQL 에 **명백한 가짜 데이터**(“가짜지주” 등)로 회원 1명·관심 종목 3·테마 2 → 12거래일 알림 생성 → 일간·주간 리포트 생성 → /me·/me/settings·/reports·/reports/[id]·기업 이야기(☆ 관심 버튼 추가/해제)·테마·관리자 「개인화·리포트」·/offline 확인, 서비스 워커 등록·`/sw.js` 헤더·매니페스트 응답 확인. 1280px·390px 가로 넘침 없음(관리자 화면 긴 환경변수 이름 줄바꿈 수정 후), 콘솔 오류 0건. 텔레그램은 실제 발송하지 않음. 스모크 DB 삭제
+- 2026-12-13 (v1.0②): 성능 측정용 **가짜 데이터** DB(2,600종목×500거래일, 시세 130만 행). 작업: 주도주 1일 4.2초(개선 전 8.5초)·20일 소급 76.7초, 숨은 상승주 2.7초(전 8.1초), 시장 종합 0.5초, 테마 온도 0.43초, 스냅샷 전체 2.2초, 알림(회원 200명) 0.34초, 리포트 0.04–0.07초, 정확성 점검(30일) 3.1초. 공개 API 전부 200ms 미만(최대 타임머신 188ms), 단일 SQL 최대 34ms. 측정 DB 삭제
+- 2026-12-13 (v1.0②③): 가짜 데이터 스모크 DB 로 공개·관리자 22개 화면 1280px·390px → 가로 넘침 0, 콘솔 오류 0. `curl` 로 API·웹 보안 헤더 확인. `security-check --scan` 저장소 fail 0(개발 설정 warn 4), Git 이력 29개 커밋 키 형식 0건, pip-audit·npm audit 0건
+- 2026-12-13 (v1.0④): 가짜 데이터 스모크 DB 에 `pg_backup.sh` → 343,715 bytes·목록 448개 → `restore_test.sh --strict` ok(테이블 60·행 7,995·차이 0·alembic 0015, 약 1초). 백업 뒤 쓰기 1행 → warning/strict failed, 잘린 덤프 → sha256·pg_restore 오류로 실패 확인. 임시 DB 남지 않음

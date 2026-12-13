@@ -1,0 +1,141 @@
+# 운영 매뉴얼
+
+> 대상: 단일 서버(Docker Compose) + NAS(WebDAV) + MacBook AI Worker 구성의 운영자.
+> 이 문서의 명령은 서버의 저장소 루트에서 실행한다. **기존 OpenClaw·텔레그램 봇·NAS·다른 웹서비스 설정은 이 매뉴얼로 바꾸지 않는다.**
+> 인증키·비밀번호는 채팅·이슈·로그에 붙여 넣지 않는다.
+
+## 1. 구성 한눈에
+
+| 서비스 | 역할 | 비고 |
+|---|---|---|
+| `db` | PostgreSQL 16 | 데이터는 서버 로컬 SSD(`pgdata` 볼륨). NAS 에 두지 않는다 |
+| `migrate` | `alembic upgrade head` + 기준 데이터 | 기동 때마다 1회 실행 후 종료 |
+| `api` | FastAPI(127.0.0.1:8000) | `/api/health` — DB 장애 시 503 |
+| `worker` | 수집·분석 작업 실행 | 2시간 넘게 running 인 작업은 자동 재대기 |
+| `scheduler` | 정해진 시각에 작업 등록 | 늦게 깨어나도 그날 몫을 1회만 등록 |
+| `backup` | 매일 `pg_dump`, 매주 복원 테스트 | `backups` 볼륨, 2장 참조 |
+| `web` | Next.js(127.0.0.1:3000) | 외부 공개는 Caddy/Nginx(HTTPS) 뒤에서만 |
+| MacBook `ai-worker` | AI 작업을 가져가 OpenClaw 로 실행 | [ai-worker/README.md](../ai-worker/README.md) |
+
+## 2. 매일 확인 (5분)
+
+관리자 화면 기준.
+
+1. **대시보드·작업** — 실패(`failed`) 작업이 있는지 확인한다. 일시 오류는 「재시도」, 같은 오류가 반복되면 4장.
+2. **데이터 정확성**(평일 15:30 자동) — 상태가 `error` 면 해당 점검 항목의 예시 행을 확인한다. 시세 OHLC·휴장일 오류는 공개 화면 숫자에 직접 영향이 있으므로 먼저 처리한다.
+3. **저장소 → DB 백업·복구 테스트** — 상태 `정상` 인지, 최근 백업이 36시간 이내인지, NAS 복사가 「복사됨」인지 확인한다.
+4. **AI** — 대기열이 쌓여 있으면 MacBook Worker 가 켜져 있는지 확인한다(`--check`). 검증 보류(`held`) 이야기는 내용을 확인한 뒤 발행·반려한다.
+5. **공개 권한 검토** — 새로 `blocked` 가 된 기능이 없는지 확인한다(라이선스 변경 직후에는 반드시).
+
+## 3. 작업 일정 (KST, 기본값)
+
+관리자 「작업 → 일정」에서 시각·켜기/끄기를 바꿀 수 있다. 새 버전에 추가된 기본 일정은 기존 설정에 자동으로 더해진다.
+
+| 시각 | 요일 | 작업 | 내용 |
+|---|---|---|---|
+| 02:00 | 매일 | `nas.sync` | 원본 파일 NAS 동기화 |
+| 02:30 | 매일 | (backup 서비스) | `pg_dump` + sha256 + 목록 검증, 일요일은 이어서 복원 테스트 |
+| 03:00 | 매일 | `backup.nas_upload` | DB 백업 덤프 NAS 복사 |
+| 03:10·03:20 | 매일 | `themes.rule_classify`·`themes.ai_classify` | 테마 연결 제안(검토 대기) |
+| 03:30 | 매일 | `relations.suggest` | 기업 관계 제안(검토 대기) |
+| 06:00 | 매일 | `dart.corp_code_sync` | DART 고유번호 연결 |
+| 07:00–07:35 | 평일 | `kis.holidays`·`kis.master_sync`·`kis.sector_sync` | 휴장일·종목·업종 마스터 |
+| 13:30·13:45 | 평일 | `public_data.listed_sync`·`public_data.daily_prices` | 종목 마스터·전 종목 일별 시세(공공데이터, 전 영업일 기준) |
+| 14:05·14:10 | 평일 | `kis.market_flows`·`kis.investor_flows` | 투자자 수급 |
+| 14:30–15:05 | 평일 | 시장 종합 → 주도주 → 테마 → 숨은 상승주 → 스냅샷 | 분석 계산 |
+| 14:40–14:55 | 평일 | `ai.enqueue` | AI 해설 작업 생성(권한 확인 후) |
+| 15:15·15:20 | 평일 | `alerts.generate`·`reports.build` | 알림·일간 리포트 |
+| 15:30 | 평일 | `quality.accuracy` | 데이터 정확성 점검(읽기 전용) |
+| 15:40 | 평일 | `telegram.briefing` | 일간 브리핑(금융 전용 봇) |
+| 15:50 | 평일 | `kis.index_daily` | 주요 지수 일봉 |
+| 21:00 | 평일 | `dart.financials` | 재무 주요계정 |
+| 23:30 | 매일 | `quality.missing_scan` | 누락 시세 탐색 |
+| 08:10·08:20·09:10 | 토 | 주간 리포트·AI 주간 이야기·주간 브리핑 | |
+
+수동 실행: 관리자 「작업 → 새 작업」 또는
+
+```bash
+docker compose exec worker python -m app.cli enqueue analysis.leaders '{"date":"2026-12-11"}'
+```
+
+## 4. 장애 대응
+
+| 증상 | 확인 | 조치 |
+|---|---|---|
+| 공개 화면 전체 오류 | `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/health` | 503 이면 DB: `docker compose ps db`, `docker compose logs --tail 100 db`. 디스크 여유(`df -h`) 확인 후 `docker compose restart db` |
+| 작업이 진행되지 않음 | 관리자 「작업」에 `running` 이 오래 남음 | worker 재시작(`docker compose restart worker`). 2시간 지난 running 작업은 자동으로 다시 대기열로 간다 |
+| 정해진 작업이 안 생김 | `docker compose logs --tail 50 scheduler` | scheduler 재시작. 같은 날 안에 재시작하면 놓친 작업을 한 번만 등록한다(**지난 날짜는 소급하지 않음** — 필요한 날짜를 수동 실행) |
+| 제공처 인증 실패 | 관리자 「제공처」 상태 `auth_failed` | 키 만료·오타 확인 후 5장 절차로 교체, 「연결 테스트」 |
+| 호출 한도 초과 | 관리자 「사용량」 | 해당 작업 일정을 늦추거나 `limit` 을 줄인다. 다음 날 자동 재시도 |
+| AI 작업이 쌓임 | 관리자 「AI」 대기 수·Worker 마지막 접속 | MacBook 절전·네트워크 확인, `python finance_ai_worker.py --check`. 응답 없는 작업은 lease 만료 후 재대기, 재시도 한도(기본 3회)를 넘으면 실패 처리 |
+| AI 결과 검증 보류 | 「AI 이야기」 `held` | 숫자·근거 불일치 사유 확인. 데이터가 맞지 않으면 반려하고 원인 데이터부터 고친다 |
+| NAS 끊김 | 「저장소」 연결 확인 | 원본·백업은 로컬에 남고 다음 실행 때 재전송된다. 로컬 디스크 여유만 감시 |
+| 디스크 부족 | `df -h`, 「저장소」 | `BACKUP_KEEP_DAYS` 축소, NAS 복사 확인 후 오래된 원본 스풀 정리(NAS `synced` 인 것만) |
+| 정확성 점검 `error` | 「데이터 정확성」 예시 행 | 원천 데이터 오류면 해당 날짜 시세 재수집 → 분석 작업 재실행 → 점검 재실행 |
+
+장애가 길어질 때 공개 화면은 저장된 마지막 결과를 보여 준다. **추정치나 샘플 값으로 빈 화면을 채우지 않는다.**
+
+## 5. 인증키·비밀값 교체
+
+| 값 | 위치 | 교체 절차 |
+|---|---|---|
+| KIS·공공데이터·DART·ECOS 키 | 관리자 「제공처 → 키 입력」(암호화 저장) 또는 `.env` | 화면 입력 → 「연결 테스트」. 화면에는 앞 4자리만 보인다. 변경 이력은 「키 변경 기록」 |
+| `CREDENTIAL_ENCRYPTION_KEY` | `.env` | 바꾸면 기존에 화면으로 저장한 키를 읽을 수 없다. **교체 = 새 키로 바꾼 뒤 모든 제공처 키를 다시 입력.** 오프라인 암호화 보관 필수(DB 백업만으로는 복원 불가) |
+| `SECRET_KEY` | `.env` | 바꾸면 모든 로그인 세션이 끊긴다. `python -m app.cli gen-secret` → api 재시작 |
+| `FINANCE_WORKER_TOKEN` | 서버 `.env` + MacBook `finance-ai-worker.env` | 양쪽을 같은 값으로 바꾸고 api·ai-worker 재시작 |
+| `FINANCE_TELEGRAM_BOT_TOKEN` | `.env` | BotFather 에서 **금융 전용 봇** 토큰만 재발급(기존 봇 건드리지 않음) → api·worker 재시작 → 「봇 확인」 |
+| `POSTGRES_PASSWORD` | `.env` + DB | `ALTER ROLE` 로 바꾼 뒤 `.env` 반영, 전 서비스 재시작 |
+| NAS 계정 | `.env` `NAS_WEBDAV_*` | 금융 전용 계정만 사용. 변경 후 「저장소 → 연결 확인」 |
+
+교체 후 반드시 보안 점검을 실행한다.
+
+```bash
+docker compose exec api python -m app.cli security-check
+```
+
+`.env` 파일 권한은 600, 저장소에 커밋하지 않는다(컨테이너 안에는 `.env` 파일이 없으므로 파일 권한 항목은 서버에서 `cd backend && python -m app.cli security-check --env-file ../.env` 로 확인).
+
+## 6. 백업·복구
+
+자세한 기록과 정책: [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md).
+
+- 지금 백업: `docker compose exec backup /scripts/pg_backup.sh`
+- 지금 복구 테스트(운영 DB 는 건드리지 않음, 임시 DB `<db>_restore_check` 에 복원 후 삭제):
+
+```bash
+docker compose exec backup bash -c '/scripts/restore_test.sh "$(ls -1t /backups/postgres/*/*/*.dump | head -1)" --strict'
+```
+
+- 실제 복구(운영 DB 덮어쓰기)는 BACKUP_RECOVERY.md 3장 절차대로, **먼저 현재 DB 를 한 번 더 백업**한 뒤 진행한다.
+
+## 7. 배포(업데이트) 체크리스트
+
+1. 변경 내용·마이그레이션 확인(`docs/CHANGELOG.md`, `backend/alembic/versions`)
+2. 배포 직전 백업: `docker compose exec backup /scripts/pg_backup.sh`
+3. `git pull` → `docker compose up -d --build` (migrate 가 스키마 적용)
+4. `curl -s http://127.0.0.1:8000/api/health` → `{"status":"ok"}`
+5. 보안 점검: `docker compose exec api python -m app.cli security-check`
+6. 관리자 「데이터 정확성」 수동 실행 → `ok`/`warning` 확인
+7. 공개 화면(홈·시장·주도주·테마·리포트)을 PC·휴대폰에서 열어 본다
+8. 문제가 있으면 이전 커밋으로 되돌리고, 마이그레이션이 있었으면 2번 백업으로 복구
+
+## 8. 보안 점검
+
+```bash
+docker compose exec api python -m app.cli security-check
+```
+
+- 운영(`APP_ENV=production`)에서 `fail` 이 하나라도 있으면 종료 코드 1. 배포 전에 0 이 되게 한다.
+- 저장소 키 노출 검사(값은 출력하지 않음): 개발 PC 에서 `cd backend && .venv/bin/python -m app.cli security-check --scan ..`
+- 정기(월 1회): `pip-audit`, `npm audit --omit=dev`, 관리자 「키 변경 기록」 검토.
+- 상세 정책: [SECURITY_POLICY.md](SECURITY_POLICY.md).
+
+## 9. 데이터 공개 권한
+
+- 관리자 「공개 권한 검토」에서 화면·기능별로 필요한 데이터셋과 권한(`public_web`·`ai_transfer`·`third_party` 등)의 충족 여부를 본다.
+- 권한을 `allowed` 로 바꿀 때는 **약관 URL·확인일·확인자**를 함께 기록한다(기록이 없으면 검토 화면에 경고).
+- 권한을 확인하지 않은 데이터는 공개 화면·AI·텔레그램에 나가지 않는다. 상세: [DATA_LICENSE_POLICY.md](DATA_LICENSE_POLICY.md).
+
+## 10. 하지 않는 것
+
+주문·자동매매 기능 추가, 매수·매도 권유 문구, 샘플 데이터를 실제처럼 공개, 확인되지 않은 API 구현, 기존 OpenClaw·텔레그램·NAS·다른 서비스 설정 변경.

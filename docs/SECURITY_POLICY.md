@@ -54,6 +54,16 @@
 - 연결 코드는 8자 1회용·15분 만료이며 해시만 저장한다. 봇은 개인 대화만 처리하고 메시지 본문은 저장하지 않는다. 회원이 봇을 차단하면(403) 연결을 자동 해제한다
 - 서비스 워커는 `/api`·`/admin`·`/me` 를 캐시하지 않는다
 
+## 4-4. v1.0 보안 점검
+
+- API 응답 헤더: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`(문서 화면 제외). `/api/me`·`/api/admin`·`/api/auth`·`/api/ai-worker` 는 `Cache-Control: no-store`
+- 웹 화면 헤더(next.config): nosniff·DENY·Referrer-Policy·Permissions-Policy(카메라·마이크·위치 등 차단)·CSP(`frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'`)·HSTS, `X-Powered-By` 제거. `script-src` 제한(nonce)은 미적용
+- `python -m app.cli security-check [--scan DIR] [--env-file .env]`: 설정 점검 + 키 형식 문자열 검사(개인키·텔레그램 봇 토큰·`*_KEY=값` 형태, 자리표시자 제외, **값은 출력하지 않음**). 운영에서 심각 항목은 `fail`, 종료 코드 1
+- 테스트로 고정: OpenAPI 의 모든 경로가 권한 규칙(관리자·개인·Worker·공개) 중 하나에 속하고 비인증·일반 회원·다른 Origin 요청이 거부되는지, 권한 미확인 상태의 공개 응답에 시세 파생 숫자가 없는지
+- `/api/health` 는 DB 장애 시 503 을 돌려주되 오류 상세(접속 주소 등)는 노출하지 않는다
+- 2026-12-13 점검 결과: pip-audit 알려진 취약점 0, npm audit 0(운영·전체), Git 이력 키 형식 0건
+- 요청 빈도 제한(rate limiting)은 앱에 없다. 리버스 프록시(Caddy/Nginx)에서 설정할 것
+
 ## 5. 기능 제한
 
 - KIS 주문·거래 API 는 구현하지 않으며 `/trading/` 경로를 코드에서 차단(테스트됨)
@@ -64,4 +74,8 @@
 - [ ] `git log -p | grep -iE "appkey|secret|crtfc|serviceKey"` 로 저장소 이력 검사
 - [ ] 운영 로그 샘플에서 키 노출 여부 검사
 - [ ] DB·API 포트 외부 비노출 확인
-- [ ] 관리자 비밀번호 12자 이상, `SECRET_KEY` 48바이트 이상 무작위
+- [ ] `SECRET_KEY` 48바이트 이상 무작위(관리자는 누니 ID 로그인, 비밀번호 없음)
+- [ ] `docker compose exec api python -m app.cli security-check` fail 0
+- [ ] `cd backend && .venv/bin/python -m app.cli security-check --scan ..` 키 형식 0건
+- [ ] `pip-audit`, `npm audit --omit=dev` 확인
+- [ ] 리버스 프록시에 요청 빈도 제한·HTTPS 설정

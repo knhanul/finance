@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import logging
+from typing import Any
+
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -13,6 +17,8 @@ from app.api.deps import get_db
 from app.api.routes import admin, admin_analysis, admin_content, admin_themes, ai_worker, auth, me, public
 from app.core.config import get_settings
 from app.core.security import configure_logging
+
+log = logging.getLogger(__name__)
 
 # 모든 API 응답에 붙이는 보안 헤더. 개인·관리자·인증 응답은 브라우저·프록시가 저장하지 않게 한다.
 SECURITY_HEADERS = {
@@ -65,8 +71,13 @@ def create_app() -> FastAPI:
     app.include_router(me.router)
 
     @app.get("/api/health", tags=["system"])
-    def health(db: Session = Depends(get_db)) -> dict:
-        db.execute(text("select 1"))
+    def health(db: Session = Depends(get_db)) -> Any:
+        # DB 에 닿지 않으면 503 — 리버스 프록시·모니터링이 장애로 판단한다(오류 상세는 노출하지 않음)
+        try:
+            db.execute(text("select 1"))
+        except Exception:  # noqa: BLE001
+            log.warning("health: DB 연결 실패")
+            return JSONResponse({"status": "degraded", "db": "unavailable", "version": __version__}, status_code=503)
         return {"status": "ok", "version": __version__}
 
     return app

@@ -121,6 +121,18 @@ class WebDavClient:
         if r.status_code not in (200, 201, 204):
             raise RuntimeError(f"PUT 실패 {rel}: HTTP {r.status_code}")
 
+    def put_stream(self, rel: str, stream: Any, length: int) -> None:
+        """큰 파일(DB 백업)을 메모리에 올리지 않고 전송한다."""
+        self.ensure_dirs(rel.rsplit("/", 1)[0])
+
+        def chunks():
+            while block := stream.read(1 << 20):
+                yield block
+
+        r = self.client.put(self.url(rel), content=chunks(), headers={"Content-Length": str(length)})
+        if r.status_code not in (200, 201, 204):
+            raise RuntimeError(f"PUT 실패 {rel}: HTTP {r.status_code}")
+
     def size(self, rel: str) -> int | None:
         r = self.client.head(self.url(rel))
         if r.status_code != 200:

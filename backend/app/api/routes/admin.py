@@ -405,6 +405,13 @@ def storage(db: Session = Depends(get_db), settings: Settings = Depends(get_sett
     }
 
 
+@router.get("/backups")
+def backups(db: Session = Depends(get_db), settings: Settings = Depends(get_settings)) -> dict:
+    from app.services import backup
+
+    return backup.status(db, settings)
+
+
 @router.post("/storage/nas/check")
 def nas_check(settings: Settings = Depends(get_settings)) -> dict:
     if not settings.nas_webdav_url:

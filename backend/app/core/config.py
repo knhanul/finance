@@ -80,6 +80,7 @@ class Settings(BaseSettings):
     nas_webdav_password: SecretStr | None = None
     nas_base_path: str = "finance"
     nas_verify_tls: bool = True
+    backup_dir: Path = Path("/backups")  # backup 서비스가 쓰는 덤프 볼륨(api·worker 는 읽기 전용)
 
     # ── AI 연동 ───────────────────────────────────────────
     # MacBook AI Worker(Pull 방식) 인증 토큰. 미설정 시 /api/ai-worker/* 비활성.

@@ -169,6 +169,7 @@ DEFAULT_SCHEDULE: list[dict[str, Any]] = [
     {"id": "missing", "time": "23:30", "days": "daily", "job_type": "quality.missing_scan", "enabled": True},
     {"id": "nas", "time": "02:00", "days": "daily", "job_type": "nas.sync", "enabled": True,
      "params": {"limit": 20000}},
+    {"id": "backup_nas", "time": "03:00", "days": "daily", "job_type": "backup.nas_upload", "enabled": True},
 ]
 
 
