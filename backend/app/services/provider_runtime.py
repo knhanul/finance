@@ -15,6 +15,7 @@ from app.providers.base import BaseProvider
 from app.providers.dart import DartProvider
 from app.providers.ecos import EcosProvider
 from app.providers.kis import KisProvider
+from app.providers.naver import NaverFinanceProvider
 from app.providers.public_data import PublicDataProvider
 from app.storage.archive import LocalRawArchive
 
@@ -23,10 +24,11 @@ PROVIDER_CLASSES: dict[str, type[BaseProvider]] = {
     "public_data": PublicDataProvider,
     "dart": DartProvider,
     "ecos": EcosProvider,
+    "naver": NaverFinanceProvider,
 }
 
 # 교차 검증 우선순위: 공공데이터(확정 종가) → KIS
-DEFAULT_PRIORITY = {"public_data": 10, "kis": 20, "dart": 30, "ecos": 40}
+DEFAULT_PRIORITY = {"public_data": 10, "kis": 20, "dart": 30, "ecos": 40, "naver": 50}
 
 
 class DbUsageRecorder:

@@ -24,7 +24,8 @@ from tests.conftest import make_settings, session_cookie
 
 COLLECTION = {"public_data.listed_sync", "public_data.daily_prices", "kis.master_sync", "kis.daily_prices",
               "kis.index_daily", "kis.holidays", "kis.sector_sync", "kis.market_flows", "kis.investor_flows",
-              "dart.corp_code_sync", "dart.business_reports", "dart.financials", "ecos.verify_catalog", "ecos.collect"}
+              "dart.corp_code_sync", "dart.business_reports", "dart.financials", "ecos.verify_catalog", "ecos.collect",
+              "themes.naver_sync", "relations.contract_sync"}
 
 
 def _ext(tmp_path, **kw) -> Settings:

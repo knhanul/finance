@@ -187,7 +187,7 @@ erDiagram
 | 테이블 | 설명 |
 |---|---|
 | `market_snapshots` | 시장 스냅샷(0012). PK (trade_date, market). 시가총액 가중·중앙값 수익률, 상승 비율, 거래대금, 종목 수, 지수 수준(가중 수익률 누적), 특징 JSON(그날까지 자료로 계산), 버전 `snap-1`, 데이터셋 |
-| `company_relationships` | 기업 간 관계(0013). from/to 기업, 관계 유형(affiliate·investment·supplier·customer·competitor·partner), 상태(suggested·active·rejected·removed), 출처(rule·admin), 근거 JSON 목록(사업보고서 접수번호·항목·원문 문장 또는 관리자 메모), 검토자·검토 시각. 유니크 (from, to, 유형) |
+| `company_relationships` | 기업 간 관계(0013). from/to 기업, 관계 유형(affiliate·investment·supplier·customer·competitor·partner), 상태(suggested·active·rejected·removed), 출처(rule·admin·contract), 근거 JSON 목록(사업보고서 접수번호·항목·원문 문장 또는 관리자 메모), 검토자·검토 시각. 유니크 (from, to, 유형) |
 
 ### 개인화 (v0.7, 마이그레이션 0014)
 
@@ -204,6 +204,16 @@ erDiagram
 | 테이블 | 설명 |
 |---|---|
 | `data_accuracy_runs` | 데이터 정확성 점검 실행. 기준일·기간(일)·상태(ok·warning·error)·점검별 결과 JSON(상태·건수·예시 행)·소요 ms. 인덱스 `ix_accuracy_runs_as_of` |
+
+### 테마·기업관계 자동 수집 (마이그레이션 0021)
+
+| 테이블 | 설명 |
+|---|---|
+| `supply_contract_disclosures` | DART 「단일판매·공급계약체결」 공시 1건 = 1행(PK 접수번호). 공시 회사·계약명·계약상대방(이름·상장사면 company_id)·계약금액·매출액 대비·계약 시작/종료일·계약일·정정 여부·원문 링크·원본 보관 id·읽은 항목 원문(JSON)·파서 버전, 처리 결과(linked·existing·masked·unlisted·ambiguous·self·no_company·parse_failed), 만든 관계 id |
+
+- 네이버 테마는 기존 테이블에 담는다: `themes.origin='naver'`·slug `naver-<번호>`, `theme_stocks.origin='naver'`, `theme_membership_history.actor='naver_sync'`. 컬럼 변경 없음.
+- 동기화 결과는 `system_settings['ops.sync.naver_themes']`·`['ops.sync.supply_contracts']`(상태 ok·warning·error, 마지막 성공·오류)에 두고 「운영 상태」에 보인다.
+- 0021 은 저장된 내장 일정(`collection_schedule`)의 `theme_rule_classify`·`relation_suggest` 를 「중지」로 바꾼다(되돌리기에서 다시 켜지 않음).
 
 DB 백업 NAS 복사 기록은 테이블 대신 `system_settings['backup.nas_uploaded']`(파일 → 복사 시각)에 둔다.
 

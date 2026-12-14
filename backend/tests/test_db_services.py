@@ -190,12 +190,13 @@ def test_worker_success_records_result(sf, tmp_path):
 def test_scheduler_fires_once_per_day(sf):
     monday_14 = datetime(2024, 12, 30, 14, 0, tzinfo=KST)
     fired = scheduler_tick(sf, monday_14, make_settings())
+    # 사업보고서 규칙 분류·관계 제안(theme_rule_classify·relation_suggest)은 기본 일정에서 빠졌다(수동·보조용)
     assert set(fired) == {"dart_corp", "kis_master", "kis_holidays", "kis_sectors", "listed", "prices", "nas", "backup_nas",
-                          "theme_rule_classify", "theme_ai_classify", "relation_suggest"}
+                          "theme_ai_classify"}
     assert scheduler_tick(sf, monday_14 + timedelta(minutes=1), make_settings()) == []
     saturday_23 = datetime(2025, 1, 4, 23, 40, tzinfo=KST)
-    assert set(scheduler_tick(sf, saturday_23, make_settings())) == {"dart_corp", "missing", "nas", "backup_nas", "theme_rule_classify",
-                                                    "theme_ai_classify", "relation_suggest", "weekly_report",
+    assert set(scheduler_tick(sf, saturday_23, make_settings())) == {"dart_corp", "missing", "nas", "backup_nas",
+                                                    "theme_ai_classify", "weekly_report",
                                                     "ai_weekly_story", "telegram_weekly"}
 
 

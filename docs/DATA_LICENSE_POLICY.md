@@ -23,6 +23,8 @@
 
 `kis/domestic_quotes`, `kis/master_file`, `public_data/stock_price_info`, `public_data/krx_listed_info`, `dart/corp_code`, `dart/company`, `dart/disclosure_list`, `ecos/statistics`, `kis/investor_flows`(v0.3), `dart/document`(v0.4, 사업보고서 원본·추출 내용), `dart/financial_statements`(v0.5, 정기보고서 재무정보) — 전부 `unverified` 로 시작한다.
 
+`naver/theme_list`(네이버 증권 테마 목록·테마별 종목, 공식 API 아닌 웹 페이지)도 같은 방식으로 `unverified` 로 시작하고, 용도(개인·지인용 비공개 서비스 내부 이용, 웹 공개·상업 이용·재배포 대상 아님)를 메모에 남긴다. 관리자가 확인한 범위만 「데이터 권한」에서 바꾼다(예: 개인 이용·가공·장기 저장 허용, 공개 웹·상업·재배포 거부). 테마 화면에는 테마 이름·구성 종목만 쓰고, 네이버 편입 사유 문구는 `public_web` 이 허용될 때만 보인다.
+
 ### v0.2 기능별 사용 데이터셋
 
 | 기능 | 데이터셋 |

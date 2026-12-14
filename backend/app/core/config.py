@@ -67,6 +67,19 @@ class Settings(BaseSettings):
     dart_rate_limit_per_sec: float = 5.0
     dart_daily_limit: int = 20000
 
+    # ── 네이버 증권 테마(웹 페이지 수집, themes.naver_sync) ─────────
+    # 공개 API 가 아니라 웹 페이지를 읽는다. 개인·지인용 비공개 서비스 내부에서만 쓴다(공개 웹 게시 아님).
+    naver_user_agent: str = "nuni-finance/1.0 (personal, non-commercial; theme sync once a day)"
+    naver_request_interval_seconds: float = Field(default=1.5, ge=1.0, le=10.0)  # 요청 사이 대기(초)
+    naver_max_retries: int = Field(default=3, ge=0, le=5)  # 요청별 재시도 횟수(넘으면 작업 중단)
+    # 전날(직전 동기화)보다 테마 수·연결 수가 이 비율 이상 줄면 반영하지 않고 실패 처리한다
+    naver_theme_max_drop_ratio: float = Field(default=0.3, gt=0.0, lt=1.0)
+
+    # ── 공급계약 공시 기반 기업 관계(relations.contract_sync) ────────
+    # false(기본): 관계를 승인 대기(suggested)로 만든다. true: 바로 승인(active).
+    relations_contract_auto_active: bool = False
+    relations_contract_default_days: int = Field(default=3, ge=1, le=90)  # 기간 미지정 시 최근 N일 공시
+
     # ── 한국은행 ECOS ────────────────────────────────────
     ecos_api_key: SecretStr | None = None
     ecos_rate_limit_per_sec: float = 5.0

@@ -831,7 +831,7 @@ class Theme(Base):
     description: Mapped[str | None] = mapped_column(Text)
     keywords: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
     aliases: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
-    origin: Mapped[str] = mapped_column(String(16), default="admin")  # seed | admin | ai | discovery
+    origin: Mapped[str] = mapped_column(String(16), default="admin")  # seed | admin | ai | discovery | naver
     merged_into_id: Mapped[int | None] = mapped_column(ForeignKey("themes.id", ondelete="SET NULL"))
     created_by: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -867,7 +867,7 @@ class ThemeStock(Base):
     relevance_score: Mapped[int | None] = mapped_column(Integer)  # 0~100, 근거 없이 임의로 채우지 않음
     rationale: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(16), default="active")  # active | removed
-    origin: Mapped[str] = mapped_column(String(16), default="admin")  # admin | ai | rule
+    origin: Mapped[str] = mapped_column(String(16), default="admin")  # admin | ai | rule | naver(themes.naver_sync)
     first_linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     valid_until: Mapped[date | None] = mapped_column(Date)
@@ -1119,13 +1119,54 @@ class CompanyRelationship(Base):
     # affiliate 계열회사 | investment 타법인 출자 | supplier 공급사 | customer 고객사 | competitor 경쟁사 | partner 협력
     relation_type: Mapped[str] = mapped_column(String(16))
     status: Mapped[str] = mapped_column(String(12), default="suggested")  # suggested | active | rejected | removed
-    origin: Mapped[str] = mapped_column(String(12), default="rule")  # rule | admin
+    origin: Mapped[str] = mapped_column(String(12), default="rule")  # rule | admin | contract(공급계약 공시)
     evidence: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
     note: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[str | None] = mapped_column(String(64))
     reviewed_by: Mapped[str | None] = mapped_column(String(64))
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SupplyContractDisclosure(Base):
+    """DART 「단일판매·공급계약체결」 공시 기록(relations.contract_sync).
+
+    계약 상대방이 상장사로 확인되면 company_relationships(origin='contract')를 만들고 relationship_id 로 잇는다.
+    상대방이 가려졌거나(공시유보·비공개) 비상장이면 관계 없이 이 기록만 남긴다.
+    """
+
+    __tablename__ = "supply_contract_disclosures"
+    __table_args__ = (Index("ix_supply_contract_company", "company_id", "rcept_date"),
+                      Index("ix_supply_contract_status", "status"))
+
+    rcept_no: Mapped[str] = mapped_column(String(20), primary_key=True)
+    corp_code: Mapped[str | None] = mapped_column(String(8))
+    corp_name: Mapped[str | None] = mapped_column(String(200))
+    stock_code: Mapped[str | None] = mapped_column(String(9))
+    company_id: Mapped[int | None] = mapped_column(ForeignKey("companies.id", ondelete="SET NULL"))
+    report_name: Mapped[str] = mapped_column(Text)
+    rcept_date: Mapped[date | None] = mapped_column(Date)
+    is_correction: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    contract_name: Mapped[str | None] = mapped_column(Text)
+    counterparty_name: Mapped[str | None] = mapped_column(Text)
+    counterparty_company_id: Mapped[int | None] = mapped_column(ForeignKey("companies.id", ondelete="SET NULL"))
+    amount: Mapped[Decimal | None] = mapped_column(Numeric(24, 0))  # 계약금액(원)
+    sales_ratio: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))  # 최근 매출액 대비(%)
+    start_date: Mapped[date | None] = mapped_column(Date)
+    end_date: Mapped[date | None] = mapped_column(Date)
+    contract_date: Mapped[date | None] = mapped_column(Date)
+    # linked(관계 생성·근거 추가) | existing(다른 출처 관계가 이미 있어 그대로 둠) | masked(상대방 가림)
+    # | unlisted(비상장·상장사로 확인 안 됨) | self(자기 자신) | ambiguous(이름이 여러 기업과 일치) | parse_failed
+    # | no_company(공시 회사가 기업 목록에 없음)
+    status: Mapped[str] = mapped_column(String(16))
+    relationship_id: Mapped[int | None] = mapped_column(ForeignKey("company_relationships.id", ondelete="SET NULL"))
+    url: Mapped[str | None] = mapped_column(Text)
+    storage_object_id: Mapped[int | None] = mapped_column(BigInteger)
+    fields: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")  # 읽어낸 항목 원문
+    parser_version: Mapped[str] = mapped_column(String(8))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())
 
 
 # ── v0.7 개인화 ────────────────────────────────────────────────

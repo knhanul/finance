@@ -32,11 +32,19 @@ n8n(KST 일정) ──POST /api/scheduler/jobs (X-Scheduler-Token)──▶ data
 
 워크플로를 바꾸면 이 표와 관리자 일정의 중지 목록을 함께 맞춘다.
 
+테마·기업관계 수집(`themes.naver_sync` 매일 07:00 → `themes.scores`, `relations.contract_sync` 평일 18:30)의 권장 일정과 주의점은 [OPERATIONS_MANUAL.md](OPERATIONS_MANUAL.md) 3-1 에 있다. n8n 에 추가하면 위 표에도 적는다.
+
+### 네이버 증권 테마 페이지 수집 원칙
+
+- 공식 API 가 아닌 웹 페이지(`finance.naver.com/sise/theme.naver`, 테마별 `sise_group_detail.naver`)다. 개인·지인용 비공개 서비스 내부에서만 쓴다(`data_licenses` 의 `naver/theme_list`).
+- 하루 1회, 요청 사이 `NAVER_REQUEST_INTERVAL_SECONDS`(기본 1.5초, 최소 1초) 대기, 식별용 `NAVER_USER_AGENT`, 요청마다 `NAVER_MAX_RETRIES`(기본 3)회 재시도 후 작업 중단.
+- 받은 목록 전체를 JSON 으로 원본 보관소에 남긴다(`naver/theme_snapshot`).
+
 ### 외부 직접 수집 모드 (`COLLECTION_SOURCE=external`, 현재 사용 안 함)
 
-외부 시스템이 API 를 직접 호출해 DB 에 넣는 구조로 바꿀 때만 쓴다. 이 모드에서는 외부 API 수집 작업 14종을 서버가 등록하지도 실행하지도 않는다.
+외부 시스템이 API 를 직접 호출해 DB 에 넣는 구조로 바꿀 때만 쓴다. 이 모드에서는 외부 수집 작업 16종을 서버가 등록하지도 실행하지도 않는다.
 - 막는 방식: 스케줄러는 건너뛴다. 관리자 화면·스케줄러 API 는 409, CLI 는 종료 코드 2 로 거부한다. 이미 대기열에 있던 작업은 worker 가 호출 없이 `cancelled` 로 처리한다.
-- 막는 작업: KIS·공공데이터·DART·ECOS 수집 14종.
+- 막는 작업: KIS·공공데이터·DART·ECOS·네이버 테마 수집 16종(`themes.naver_sync`·`relations.contract_sync` 포함).
 - **주의:** 서버 worker 로 수집 중일 때(예: 과거 시세 백필) 이 모드로 바꾸면 대기열의 수집 작업이 모두 취소된다.
 
 외부 시스템이 채워야 하는 테이블:
@@ -49,6 +57,8 @@ n8n(KST 일정) ──POST /api/scheduler/jobs (X-Scheduler-Token)──▶ data
 | `kis.market_flows`, `kis.investor_flows` | `market_investor_flows`, `investor_flows_daily` |
 | `dart.business_reports`, `dart.financials` | `business_reports`, `business_report_sections`, `financial_statements` |
 | `ecos.verify_catalog`, `ecos.collect` | `economic_indicators`, `economic_indicator_revisions` |
+| `themes.naver_sync` | `themes`(origin naver), `theme_stocks`(origin naver), `theme_membership_history` |
+| `relations.contract_sync` | `supply_contract_disclosures`, `company_relationships`(origin contract) |
 
 ## 2. 제공처 우선순위
 

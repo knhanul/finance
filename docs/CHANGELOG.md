@@ -1,5 +1,16 @@
 # 변경 이력
 
+## [Unreleased] — 테마·기업관계 수집 자동화
+
+### 추가
+- `themes.naver_sync`: 네이버 증권 테마 목록·테마별 종목을 받아 전날과 비교해 바뀐 것만 반영(테마 slug `naver-<번호>`, 연결 origin `naver`, 승인 없이 active, 해제는 removed·목록에서 빠진 테마는 historical, 이력 actor `naver_sync`). 요청 간격·User-Agent·재시도 설정, 받은 테마·연결 수가 30% 이상 줄면 반영하지 않고 실패 + 운영 상태 「주의」. `{"dry_run": true}` 미리보기
+- `relations.contract_sync`: DART 단일판매·공급계약체결 공시 → 계약상대방이 상장사면 공급사→고객사 관계(origin `contract`) 제안, 근거에 접수번호·금액·기간·원문 링크. 가려진·비상장 상대방은 공시 기록만(`supply_contract_disclosures`, 마이그레이션 0021). 바로 승인 여부는 `RELATIONS_CONTRACT_AUTO_ACTIVE`(기본 false)
+- 데이터 이용 권한 `naver/theme_list`(다른 데이터셋처럼 모두 미확인으로 생성, 개인·지인용 내부 이용 메모). 공개 테마 화면은 네이버 편입 사유 문구만 숨기고 테마 이름·구성 종목은 그대로 보임. 공급계약 근거의 금액·기간은 `dart/document` 공개 권한이 있을 때만
+- 운영 상태에 「네이버 테마 동기화」·「공급계약 공시 관계」 점검 추가
+
+### 변경
+- 사업보고서 기반 `themes.rule_classify`·`relations.suggest` 를 내장 기본 일정에서 끔(수동·보조용, 코드와 승인된 데이터 유지). `dart.business_reports` 도 수동·보조용으로 안내
+
 ## [Unreleased] — 검토 보고서(REVIEW_V1_V5) 1차 수정
 
 ### 추가

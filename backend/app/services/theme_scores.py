@@ -488,7 +488,8 @@ def theme_public_detail(session: Session, slug: str, *, days: int = 120) -> dict
         m = stat.get(st.id, {})
         members.append({"code": st.short_code, "name": st.name, "market": st.market,
                         "relation_type": ln.relation_type, "relevance_score": ln.relevance_score,
-                        "rationale": ln.rationale, "return_pct": m.get("return_pct"), "rel_pct": m.get("rel_pct"),
+                        "origin": ln.origin, "rationale": ln.rationale,
+                        "return_pct": m.get("return_pct"), "rel_pct": m.get("rel_pct"),
                         "trading_value": m.get("trading_value"), "evidence": ev.get(st.id, [])})
     members.sort(key=lambda x: (-(x["relevance_score"] or 0), x["name"]))
     themes = {x.id: x for x in session.scalars(select(Theme))}

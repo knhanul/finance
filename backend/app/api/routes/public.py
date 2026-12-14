@@ -36,6 +36,7 @@ from app.services import theme_scores as theme_svc
 from app.services.business_reports import DS_DOCUMENT
 from app.services.flows import DS_FLOWS
 from app.services.market import DS_INDEX, DS_MACRO, DS_PRICES, STATE_LABELS
+from app.services.naver_themes import DS_NAVER_THEMES
 
 router = APIRouter(prefix="/api/public", tags=["public"])
 
@@ -293,6 +294,11 @@ def theme_public(slug: str, db: Session = Depends(get_db)) -> dict:
     if out["evidence_hidden"]:
         for m in out["members"]:
             m["evidence"], m["rationale"] = [], None
+    # 네이버 테마의 편입 사유 문구는 naver/theme_list 공개 권한이 있을 때만(테마 이름·구성 종목은 그대로)
+    if any(m.get("origin") == "naver" for m in out["members"]) and blocked(db, [DS_NAVER_THEMES], "public_web"):
+        for m in out["members"]:
+            if m.get("origin") == "naver":
+                m["rationale"] = None
     out["blocked"] = False
     out["labels"] = theme_svc.labels()
     out["stories"] = [] if hidden else [_story_public(s) for s in _visible_stories(db, "theme-analysis", 2)]
@@ -346,13 +352,18 @@ def hidden_search_public(body: HiddenSearch, db: Session = Depends(get_db)) -> d
 
 
 def _strip_doc_excerpts(db: Session, evidence: list[dict[str, Any]]) -> None:
-    """사업보고서 근거 문장은 dart/document 공개 권한이 있을 때만 싣는다(접수번호·보고서명은 남김)."""
-    if not any(e.get("source_type") == "business_report" for e in evidence):
+    """사업보고서 근거 문장·공급계약 공시 원문 항목은 dart/document 공개 권한이 있을 때만 싣는다
+    (접수번호·보고서명·원문 링크는 남김)."""
+    if not any(e.get("source_type") in ("business_report", "disclosure") for e in evidence):
         return
     if blocked(db, [DS_DOCUMENT], "public_web"):
         for e in evidence:
             if e.get("source_type") == "business_report":
                 e["excerpt"] = None
+                e["excerpt_hidden"] = True
+            elif e.get("source_type") == "disclosure":
+                for k in ("amount", "sales_ratio", "start_date", "end_date", "contract_date", "contract_name"):
+                    e.pop(k, None)
                 e["excerpt_hidden"] = True
     for e in evidence:
         e.pop("report_id", None)

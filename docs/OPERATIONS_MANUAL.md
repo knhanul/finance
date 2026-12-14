@@ -38,8 +38,7 @@
 | 02:00 | 매일 | `nas.sync` | 원본 파일 NAS 동기화 |
 | 02:30 | 매일 | (backup 서비스) | `pg_dump` + sha256 + 목록 검증, 일요일은 이어서 복원 테스트 |
 | 03:00 | 매일 | `backup.nas_upload` | DB 백업 덤프 NAS 복사 |
-| 03:10·03:20 | 매일 | `themes.rule_classify`·`themes.ai_classify` | 테마 연결 제안(검토 대기) |
-| 03:30 | 매일 | `relations.suggest` | 기업 관계 제안(검토 대기) |
+| 03:20 | 매일 | `themes.ai_classify` | AI 테마 분류 작업 만들기(검토 대기) |
 | 06:00 | 매일 | `dart.corp_code_sync` | DART 고유번호 연결 |
 | 07:00–07:35 | 평일 | `kis.holidays`·`kis.master_sync`·`kis.sector_sync` | 휴장일·종목·업종 마스터 |
 | 13:30·13:45 | 평일 | `public_data.listed_sync`·`public_data.daily_prices` | 종목 마스터·전 종목 일별 시세(공공데이터, 전 영업일 기준) |
@@ -53,6 +52,24 @@
 | 21:00 | 평일 | `dart.financials` | 재무 주요계정 |
 | 23:30 | 매일 | `quality.missing_scan` | 누락 시세 탐색 |
 | 08:10·08:20·09:10 | 토 | 주간 리포트·AI 주간 이야기·주간 브리핑 | |
+
+### 3-1. 테마·기업관계 권장 일정 (n8n 이 `/api/scheduler/jobs` 로 등록)
+
+테마는 **네이버 증권 테마**, 기업관계(공급사·고객사)는 **DART 단일판매·공급계약체결 공시**가 기본 출처다. 사업보고서 문장 규칙 분류는 틀린 연결이 많아 정기 일정에서 뺐다(코드·이미 승인된 데이터는 그대로).
+
+| 시각 | 요일 | 작업 | 내용 |
+|---|---|---|---|
+| 07:00 | 매일 | `themes.naver_sync` | 네이버 테마 목록·테마별 종목을 받아 **바뀐 것만** 반영(승인 없이 active). 끝나면 이어서 ↓ |
+| 07:00 직후 | 매일 | `themes.scores` | 테마 온도·생애주기 다시 계산(`themes.naver_sync` 가 성공한 뒤 등록) |
+| 18:30 | 평일 | `relations.contract_sync` | 최근 `RELATIONS_CONTRACT_DEFAULT_DAYS`(기본 3)일 공급계약 공시 → 관계 제안(기본 승인 대기) |
+| — | 수동 | `dart.business_reports` · `themes.rule_classify` · `relations.suggest` | 정기 일정 없음. 필요할 때(예: 연 1회 사업보고서 시즌 뒤) 보조용으로만 실행 |
+
+- n8n 등록 예: `{"job_type": "themes.naver_sync", "params": {}, "dedupe_key": "naver_sync:2026-12-15"}`. `themes.scores` 는 n8n 에서 naver_sync 작업이 `succeeded` 된 것을 확인한 뒤 등록하거나, 07:20 처럼 충분히 뒤에 둔다.
+- 내장 스케줄러의 `theme_rule_classify`(03:10)·`relation_suggest`(03:30)는 마이그레이션 0021 에서 「중지」로 바뀐다. 관리자 「작업 → 일정」에서 다시 켤 수 있다.
+- **처음 한 번은 미리보기로 확인한다:** 관리자 「작업 → 새 작업」에서 `themes.naver_sync` 를 `{"dry_run": true, "limit": 5}` 로 실행하면 DB 를 바꾸지 않고 받은 테마 수·종목 수·추가/해제 예정 수만 결과에 남긴다. 테마가 0건이거나 `unknown_codes` 가 대부분이면 페이지 구조가 바뀐 것이니 반영하지 않는다(`limit` 은 미리보기에서만 쓸 수 있다).
+- **급감 안전장치:** 받은 테마 수나 종목 연결 수가 직전보다 `NAVER_THEME_MAX_DROP_RATIO`(기본 0.3 = 30%) 이상 줄면 아무것도 덮어쓰지 않고 작업을 실패 처리한다(재시도 안 함). 관리자 「운영 상태」의 「네이버 테마 동기화」가 **주의**로 바뀌고 이유가 남는다. 네이버 페이지에서 실제로 테마가 줄었는지 확인한 뒤, 정말 줄었다면 `.env` 의 비율을 잠시 올려 한 번 실행하고 되돌린다.
+- **출처 구분:** 네이버 테마는 slug `naver-<네이버 테마 번호>`, `themes.origin='naver'`, 연결은 `theme_stocks.origin='naver'`(관계 유형 direct). 해제는 삭제가 아니라 `status='removed'`, 목록에서 빠진 테마는 `historical`. 이력은 `theme_membership_history.actor='naver_sync'`. 관리자·규칙 출처 테마와 연결은 건드리지 않으며, 네이버 테마 안의 연결을 관리자가 직접 고치면(origin 이 admin 이 되면) 그 연결도 그대로 둔다. 관리자 테마와 이름이 같은 네이버 테마는 이름 뒤에 「(네이버)」가 붙는다.
+- **공급계약 관계:** 공시 회사(판매·공급) → 계약상대방(구매) 방향으로 `relation_type='customer'`, `origin='contract'`. 근거(evidence)에 접수번호·계약금액·매출액 대비·기간·계약일·DART 원문 링크를 남긴다. 상대방이 가려졌거나(공시유보·비공개·'A사') 비상장·동명 기업이면 관계 없이 `supply_contract_disclosures` 에만 기록한다(status 로 구분). 같은 두 회사의 관계가 rule·admin 출처로 이미 있으면 손대지 않는다. `RELATIONS_CONTRACT_AUTO_ACTIVE=true` 면 승인 없이 바로 active.
 
 수동 실행: 관리자 「작업 → 새 작업」 또는
 

@@ -31,6 +31,7 @@ COMPANY = "dart/company"
 DISCLOSURE = "dart/disclosure_list"
 TOSS_MINUTE = "toss/minute_bars"
 NEWS = "manual_news/metadata"
+NAVER_THEMES = "naver/theme_list"
 
 SCOPES = {"public_web": "공개 웹사이트", "ai_transfer": "외부 AI 전달", "third_party": "제3자 서비스 전송(텔레그램)"}
 REVIEW_SCOPES = ("public_web", "ai_transfer", "third_party", "redistribution", "commercial", "long_term_storage")
@@ -62,8 +63,9 @@ FEATURES: list[dict[str, Any]] = [
     _f("intraday", "장중 분봉(토스)", "공개 화면", W, routes=["/intraday/summary", "/intraday/bars/{code}"],
        required=[TOSS_MINUTE], note="nuni-trade 가 NAS 에 적재한 토스 1분봉을 읽기 전용으로 사용"),
     _f("themes", "테마", "공개 화면", W, routes=["/themes", "/themes/{slug}"], required=[PRICES],
-       if_used=[INDEX, FLOWS], optional=[DOCUMENT],
-       note="테마 이름·구성 종목은 관리자 정리 정보라 권한 없이 공개, 온도 등 시세 파생값만 숨김"),
+       if_used=[INDEX, FLOWS], optional=[DOCUMENT, NAVER_THEMES],
+       note="테마 이름·구성 종목은 관리자 정리 정보라 권한 없이 공개, 온도 등 시세 파생값만 숨김. "
+            "네이버 테마 편입 사유 문구는 naver/theme_list 공개 권한이 있을 때만"),
     _f("hidden", "숨은 상승주(검색 포함)", "공개 화면", W, routes=["/hidden", "/hidden/search"], required=[PRICES],
        if_used=[INDEX, FLOWS, FINANCIALS]),
     _f("stocks", "기업 이야기", "공개 화면", W, routes=["/stocks/{code}"],

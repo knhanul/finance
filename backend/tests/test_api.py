@@ -51,7 +51,7 @@ def test_providers_masked_and_test_not_configured(client):
     h = _login(client)
     data = client.get("/api/admin/providers", headers=h).json()
     by = {p["code"]: p for p in data}
-    assert set(by) == {"kis", "public_data", "dart", "ecos"}
+    assert set(by) == {"kis", "public_data", "dart", "ecos", "naver"}  # naver: 인증키 없는 테마 웹 페이지
     assert by["kis"]["configured"] is False
     dart_cred = by["dart"]["credentials"][0]
     assert dart_cred["configured"] and dart_cred["masked"] == "DART********"

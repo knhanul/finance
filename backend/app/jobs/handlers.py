@@ -330,6 +330,43 @@ def run_relations_suggest(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
     return relations.suggest_from_reports(ctx.session, company_ids=ids)
 
 
+def run_naver_themes(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
+    from app.services import naver_themes
+
+    limit = int(p["limit"]) if p.get("limit") is not None else None
+    if limit is not None and not 1 <= limit <= 1000:
+        raise ValueError("limit 는 1~1000")
+    return naver_themes.sync(ctx.session, ctx.provider("naver"),
+                             max_drop_ratio=ctx.settings.naver_theme_max_drop_ratio,
+                             dry_run=bool(p.get("dry_run")), limit=limit)
+
+
+def run_contract_relations(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
+    from app.db.models import Company
+    from app.services import supply_contracts
+
+    days = int(p["days"]) if p.get("days") is not None else ctx.settings.relations_contract_default_days
+    if not 1 <= days <= 90:
+        raise ValueError("days 는 1~90")
+    end = _date(p, "end", today_kst())
+    begin = _date(p, "start", end - timedelta(days=days - 1))
+    if (end - begin).days > 92:
+        raise ValueError("한 번에 93일까지만 조회합니다")
+    corp_codes = None
+    if p.get("codes"):
+        corp_codes = [c for c in ctx.session.scalars(
+            select(Company.dart_corp_code).join(Stock, Stock.company_id == Company.id)
+            .where(Stock.short_code.in_(p["codes"]))) if c]
+        if not corp_codes:
+            raise LookupError("codes 에 해당하는 DART 고유번호가 없습니다(dart.corp_code_sync 먼저)")
+    limit = int(p["limit"]) if p.get("limit") is not None else None
+    if limit is not None and not 1 <= limit <= 2000:
+        raise ValueError("limit 는 1~2000")
+    return supply_contracts.sync(ctx.session, ctx.provider("dart"), begin=begin, end=end,
+                                 auto_active=ctx.settings.relations_contract_auto_active, corp_codes=corp_codes,
+                                 limit=limit, refresh=bool(p.get("refresh")))
+
+
 def run_alerts(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
     from app.services import alerts
 
@@ -402,7 +439,7 @@ REGISTRY: dict[str, JobSpec] = {s.job_type: s for s in [
             '{"start": "...", "end": "...", "universe_size": 300} 또는 {"codes": ["005930"]}'),
     JobSpec("analysis.leaders", None, "주도주 점수·순위·사건 계산", run_leaders,
             '{"trade_date": "YYYY-MM-DD", "periods": [5,20]} 또는 {"start": "...", "end": "..."}(이력 일괄 계산)'),
-    JobSpec("dart.business_reports", "dart", "사업보고서 원본 수집·사업 내용 추출(기업개황 갱신 포함)",
+    JobSpec("dart.business_reports", "dart", "[수동·보조] 사업보고서 원본 수집·사업 내용 추출(기업개황 갱신 포함)",
             run_business_reports,
             '{"limit": 100} 또는 {"codes": ["005930"]}, "refresh": false, "with_company": true '
             '(최근 330일 안 보고서가 있으면 건너뜀)'),
@@ -411,7 +448,7 @@ REGISTRY: dict[str, JobSpec] = {s.job_type: s for s in [
             '"with_cashflow": false} (생략 시 작년·올해 전체 보고서)'),
     JobSpec("dart.business_reports_reparse", None, "보관 원본으로 사업보고서 다시 추출(API 호출 없음)",
             run_business_reparse, '{} (파서 버전이 다른 것만) 또는 {"all": true} 또는 {"ids": [1,2]}'),
-    JobSpec("themes.rule_classify", None, "사업보고서 키워드로 테마 연결 제안 만들기(검토 대기)",
+    JobSpec("themes.rule_classify", None, "[수동·보조] 사업보고서 키워드로 테마 연결 제안 만들기(검토 대기)",
             run_theme_rule_classify,
             '{} 또는 {"codes": ["005930"]}, {"limit": 100}'),
     JobSpec("themes.ai_classify", None, "AI 테마 분류 작업 만들기(기업당 1회, 하루 limit 개)", run_theme_ai_classify,
@@ -432,8 +469,14 @@ REGISTRY: dict[str, JobSpec] = {s.job_type: s for s in [
     JobSpec("history.backfill", None, "과거 분석 이력 일괄 계산(시장 종합·주도주·테마 온도·숨은 상승주 → 스냅샷)",
             run_history_backfill, '{"start": "YYYY-MM-DD", "end": "...", "steps": ["leaders"], "chunk_days": 20} '
             '(관리자 > 과거 이력 화면 권장)'),
-    JobSpec("relations.suggest", None, "사업보고서 계열회사·타법인 출자 항목으로 기업 관계 제안(검토 대기)",
+    JobSpec("relations.suggest", None, "[수동·보조] 사업보고서 계열회사·타법인 출자 항목으로 기업 관계 제안(검토 대기)",
             run_relations_suggest, '{} 또는 {"codes": ["005930"]}'),
+    JobSpec("themes.naver_sync", "naver", "네이버 증권 테마·테마별 종목 동기화(바뀐 것만 반영, 급감 시 중단)",
+            run_naver_themes, '{} 또는 {"dry_run": true} 또는 {"dry_run": true, "limit": 5}(미리보기, DB 변경 없음)'),
+    JobSpec("relations.contract_sync", "dart", "단일판매·공급계약체결 공시로 공급사·고객사 관계 만들기",
+            run_contract_relations,
+            '{} (최근 RELATIONS_CONTRACT_DEFAULT_DAYS 일) 또는 {"days": 7} 또는 {"start": "YYYY-MM-DD", "end": "..."}, '
+            '{"codes": ["005930"]}, {"limit": 200}, {"refresh": true}'),
     JobSpec("alerts.generate", None, "관심 종목·테마 변화 알림 만들기(저장된 결과 기준, 공개 권한 확인)", run_alerts,
             '{"trade_date": "YYYY-MM-DD"} (생략 시 최신 시세일)'),
     JobSpec("quality.accuracy", None, "데이터 정확성 점검(시세·지수·재무·분석 결과 대조, 읽기 전용)", run_accuracy,

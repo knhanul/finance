@@ -100,6 +100,66 @@ def heartbeat(db: Session, worker: str, state: str, *, reason: str | None = None
         log.warning("heartbeat 기록 실패 %s: %s", worker, type(e).__name__)
 
 
+SYNC_PREFIX = "ops.sync."
+# 하루 1회 동기화 작업 → (설명, 정상 간격 시간). 마지막 성공이 간격을 넘으면 '주의'.
+SYNCS: dict[str, tuple[str, int]] = {
+    "naver_themes": ("네이버 테마 동기화(themes.naver_sync)", 36),
+    "supply_contracts": ("공급계약 공시 관계(relations.contract_sync)", 96),
+}
+
+
+def sync_state(db: Session, name: str, state: str, *, reason: str | None = None,
+               detail: dict[str, Any] | None = None, error: BaseException | str | None = None,
+               now: datetime | None = None) -> None:
+    """수집 작업 결과 기록. state: ok | warning(안전장치 등, '주의') | error."""
+    now = now or now_kst()
+    key = SYNC_PREFIX + name
+    try:
+        row = db.get(SystemSetting, key)
+        prev = dict(row.value) if row and row.value else {}
+        value = {**prev, "name": name, "state": state, "reason": _err(reason) if reason else None,
+                 "detail": detail or {}, "last_run": now.isoformat()}
+        if state == "ok":
+            value["last_ok"] = now.isoformat()
+        if state in ("warning", "error"):
+            value["last_error"] = _err(error or reason or state)
+            value["last_error_at"] = now.isoformat()
+        db.execute(insert(SystemSetting).values(key=key, value=value, description=f"수집 작업 결과: {name}")
+                   .on_conflict_do_update(index_elements=["key"], set_={"value": value, "updated_at": func.now()}))
+        db.commit()
+    except Exception as e:  # noqa: BLE001 — 기록 실패가 작업을 멈추게 하지 않는다
+        db.rollback()
+        log.warning("sync 상태 기록 실패 %s: %s", name, type(e).__name__)
+
+
+def sync_checks(db: Session, now: datetime) -> list[dict[str, Any]]:
+    rows = {r.key[len(SYNC_PREFIX):]: r.value for r in db.scalars(select(SystemSetting).where(
+        SystemSetting.key.like(SYNC_PREFIX + "%")))}
+    out = []
+    for name, (label, hours) in SYNCS.items():
+        v = dict(rows.get(name) or {})
+        if not v:
+            out.append(_check(f"sync_{name}", label, "off", "아직 실행 기록 없음",
+                              "n8n 일정 등록 또는 관리자 「작업 → 새 작업」으로 실행"))
+            continue
+        last_ok = datetime.fromisoformat(v["last_ok"]) if v.get("last_ok") else None
+        late = last_ok is None or now - last_ok > timedelta(hours=hours)
+        state = v.get("state")
+        if state == "warning":
+            out.append(_check(f"sync_{name}", label, "warning",
+                              f"주의 — {v.get('reason') or v.get('last_error')} ({v.get('last_run')})",
+                              "직전 데이터는 그대로입니다. 출처 페이지·응답을 확인한 뒤 다시 실행"))
+        elif state == "error":
+            out.append(_check(f"sync_{name}", label, "error",
+                              f"실패 — {v.get('last_error')} ({v.get('last_run')})", "작업 기록의 오류 확인 후 재실행"))
+        else:
+            detail = ", ".join(f"{k} {val}" for k, val in (v.get("detail") or {}).items())
+            out.append(_check(f"sync_{name}", label, "warning" if late else "ok",
+                              f"마지막 성공 {v.get('last_ok')}" + (f" · {detail}" if detail else ""),
+                              "정해진 일정에 실행되는지 확인" if late else None))
+    return out
+
+
 def record(sf, worker: str, state: str, **kw: Any) -> None:  # type: ignore[no-untyped-def]
     with sf() as db:
         heartbeat(db, worker, state, **kw)
@@ -199,12 +259,12 @@ def checks(db: Session, now: datetime) -> list[dict[str, Any]]:
     out.append(_check("themes", "테마-종목 연결", "ok" if links else "warning",
                       f"활성 연결 {links:,}건 · 사업보고서 {reports:,}건" if links else
                       f"활성 연결 0건(사업보고서 {reports:,}건) — 테마 온도·테마 순환·후발 수혜가 비어 있습니다.",
-                      None if links else ("dart.corp_code_sync → dart.business_reports → themes.rule_classify"
-                                          " → 「테마 검토」 승인 → themes.scores")))
+                      None if links else "themes.naver_sync(네이버 테마) → themes.scores"))
     rel = db.scalar(select(func.count()).select_from(CompanyRelationship).where(
         CompanyRelationship.status == "active")) or 0
     out.append(_check("relations", "승인된 기업 관계", "ok" if rel else "warning", f"{rel:,}건",
-                      None if rel else "relations.suggest 실행 후 「기업 관계」에서 승인"))
+                      None if rel else "relations.contract_sync(공급계약 공시) 실행 후 「기업 관계」에서 승인"))
+    out.extend(sync_checks(db, now))
 
     snap = db.scalar(select(OutlookSnapshot).order_by(OutlookSnapshot.generated_at.desc()).limit(1))
     out.append(_check("outlook", "전망 스냅샷", "off" if not flag("OUTLOOK_ENABLED") else ("ok" if snap else "warning"),
