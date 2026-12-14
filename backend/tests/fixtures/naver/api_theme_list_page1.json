@@ -1,0 +1,43 @@
+{
+ "groups": [
+  {
+   "no": 536,
+   "name": "2차전지(LFP/리튬인산철)",
+   "totalCount": 3,
+   "changeRate": "1.25",
+   "riseCount": 2,
+   "fallCount": 1,
+   "steadyCount": 0
+  },
+  {
+   "no": 307,
+   "name": "반도체 재료/부품",
+   "totalCount": 42,
+   "changeRate": "-0.48",
+   "riseCount": 10,
+   "fallCount": 30,
+   "steadyCount": 2
+  },
+  {
+   "no": 42,
+   "name": "자동차 대표주",
+   "totalCount": 5,
+   "changeRate": "0.10",
+   "riseCount": 3,
+   "fallCount": 2,
+   "steadyCount": 0
+  },
+  {
+   "no": "bad",
+   "name": "번호 없는 항목"
+  },
+  {
+   "no": 64,
+   "name": "  "
+  }
+ ],
+ "totalCount": 265,
+ "page": 1,
+ "pageSize": 100,
+ "stockListSortType": "changeRate"
+}

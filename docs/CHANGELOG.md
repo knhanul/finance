@@ -1,5 +1,16 @@
 # 변경 이력
 
+## [Unreleased] — 네이버 테마 새 출처 대응(302 리다이렉트)
+
+### 변경
+- `themes.naver_sync`: 네이버가 테마 페이지(`finance.naver.com/sise/theme.naver`)를 새 증권 사이트(`stock.naver.com`)로 302 이동시키면서 미리보기가 `HTTP 302` 로 실패하던 문제 대응. 새 사이트가 쓰는 로그인·키 없는 공개 JSON(`m.stock.naver.com/api/stocks/theme`, `/theme/{번호}`)을 먼저 쓰고, 실패하면 기존 페이지로 넘어감(`NAVER_THEME_SOURCES`, 기본 `mobile_api,legacy_html`)
+- 리다이렉트는 네이버 도메인(`naver.com`, `*.naver.com`) 안에서만 최대 5번 따라가고, 다른 도메인이면 `REDIRECT_OFFSITE` 오류에 이동할 주소(Location)를 남김. 이동한 곳에서 테마를 못 찾으면 거쳐 간 주소를 오류에 남김
+- 작업 결과·운영 상태에 실제로 쓴 출처(`source`)와 앞 출처 실패 이유(`source_errors`) 기록
+- 안전장치 추가: 직전 테마 중 `NAVER_THEME_MAX_DROP_RATIO` 이상의 번호가 이번 목록에 없으면(번호 체계 변경 의심) 반영하지 않고 「주의」
+- `{"dry_run": true, "limit": N}` 미리보기는 받은 테마만 비교(첫 동기화 뒤에도 급감 안전장치에 걸리지 않고, 받지 않은 테마를 '빠짐'으로 세지 않음)
+- 연결 확인(관리자 「제공처」)은 출처별로 시도하고 성공한 출처를 표시
+- 마이그레이션 없음
+
 ## [Unreleased] — 공개 화면 기본 기준일을 현재 시점으로
 
 ### 추가

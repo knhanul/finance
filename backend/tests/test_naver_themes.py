@@ -1,6 +1,6 @@
 """네이버 테마 동기화(themes.naver_sync) 테스트.
 
-- 파싱: tests/fixtures/naver/ 의 고정본 HTML(EUC-KR, 실제 페이지 구조를 본뜬 가상 값)
+- 파싱: tests/fixtures/naver/ 의 고정본 HTML(EUC-KR)·JSON(새 출처). 실제 구조를 본뜬 가상 값
 - Provider: respx 로 네이버 응답을 흉내 낸다(Mock, 실제 연동 검증 아님)
 - 반영(diff)·급감 안전장치·기존 데이터 보존: PostgreSQL 테스트 DB
 """
@@ -70,7 +70,7 @@ def test_parse_detail_falls_back_without_table_class():
 @pytest.mark.mock
 @respx.mock
 def test_provider_polite_requests_and_paging(tmp_path):
-    settings = make_settings(tmp_path, naver_max_retries=2)
+    settings = make_settings(tmp_path, naver_max_retries=2, naver_theme_sources="legacy_html")
     page1 = _fixture("theme_list_page1.html").replace(b"page=7", b"page=2")
     page2 = ('<html><body><a href="/sise/sise_group_detail.naver?type=theme&no=900">새 테마</a>'
              '<a href="/sise/sise_group_detail.naver?type=theme&no=536">2차전지(LFP/리튬인산철)</a></body></html>')
@@ -89,7 +89,7 @@ def test_provider_polite_requests_and_paging(tmp_path):
 @pytest.mark.mock
 @respx.mock
 def test_provider_retries_then_fails(tmp_path):
-    settings = make_settings(tmp_path, naver_max_retries=2)
+    settings = make_settings(tmp_path, naver_max_retries=2, naver_theme_sources="legacy_html")
     route = respx.get(f"{BASE_URL}/sise/theme.naver").mock(return_value=httpx.Response(503))
     with pytest.raises(ProviderError):
         NaverFinanceProvider(settings, sleep=no_sleep).theme_list_page(1)

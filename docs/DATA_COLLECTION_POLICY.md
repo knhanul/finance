@@ -34,9 +34,14 @@ n8n(KST 일정) ──POST /api/scheduler/jobs (X-Scheduler-Token)──▶ data
 
 테마·기업관계 수집(`themes.naver_sync` 매일 07:00 → `themes.scores`, `relations.contract_sync` 평일 18:30)의 권장 일정과 주의점은 [OPERATIONS_MANUAL.md](OPERATIONS_MANUAL.md) 3-1 에 있다. n8n 에 추가하면 위 표에도 적는다.
 
-### 네이버 증권 테마 페이지 수집 원칙
+### 네이버 증권 테마 수집 원칙
 
-- 공식 API 가 아닌 웹 페이지(`finance.naver.com/sise/theme.naver`, 테마별 `sise_group_detail.naver`)다. 개인·지인용 비공개 서비스 내부에서만 쓴다(`data_licenses` 의 `naver/theme_list`).
+- 공식 제휴 API 가 아니다. 출처는 `NAVER_THEME_SOURCES` 순서(기본 `mobile_api,legacy_html`)로 쓰고, 앞 출처가 실패하면 다음 출처로 넘어간다.
+  - `mobile_api`: 새 증권 사이트(stock.naver.com)가 쓰는 로그인·키 없는 공개 JSON — 목록 `https://m.stock.naver.com/api/stocks/theme?page=N&pageSize=100`, 종목 `https://m.stock.naver.com/api/stocks/theme/{번호}?page=N&pageSize=100`(편입 사유는 `themeItemInfoMap`).
+  - `legacy_html`: 기존 웹 페이지 `finance.naver.com/sise/theme.naver`, 테마별 `sise_group_detail.naver`(2026-12 부터 새 사이트로 302 이동 중).
+  - 테마 번호는 두 출처가 같다(slug `naver-<번호>`). 번호가 대거 바뀌면 반영하지 않는다(안전장치).
+- 리다이렉트는 네이버 도메인(`naver.com`, `*.naver.com`) 안에서만 최대 5번 따라가고, 다른 도메인으로 가면 이동할 주소(Location)를 오류에 남기고 실패한다.
+- 개인·지인용 비공개 서비스 내부에서만 쓴다(`data_licenses` 의 `naver/theme_list`).
 - 하루 1회, 요청 사이 `NAVER_REQUEST_INTERVAL_SECONDS`(기본 1.5초, 최소 1초) 대기, 식별용 `NAVER_USER_AGENT`, 요청마다 `NAVER_MAX_RETRIES`(기본 3)회 재시도 후 작업 중단.
 - 받은 목록 전체를 JSON 으로 원본 보관소에 남긴다(`naver/theme_snapshot`).
 

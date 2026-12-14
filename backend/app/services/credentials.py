@@ -32,7 +32,7 @@ CREDENTIAL_FIELDS: dict[str, list[dict[str, Any]]] = {
     ],
     "dart": [{"name": "dart_api_key", "label": "인증키", "secret": True}],
     "ecos": [{"name": "ecos_api_key", "label": "인증키", "secret": True}],
-    "naver": [],  # 네이버 증권 테마 웹 페이지 — 인증키 없음
+    "naver": [],  # 네이버 증권 테마(공개 JSON·웹 페이지) — 인증키 없음
 }
 ALL_FIELDS = {f["name"]: (code, f) for code, fields in CREDENTIAL_FIELDS.items() for f in fields}
 

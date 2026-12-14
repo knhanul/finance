@@ -21,13 +21,13 @@ LICENSE_DATASETS: list[tuple[str, str, str, str]] = [
     ("dart", "financial_statements", "OpenDART 정기보고서 재무정보(주요계정·전체 재무제표)", "https://opendart.fss.or.kr/"),
     ("manual_news", "metadata", "관리자 입력 뉴스 링크·자체 요약(출처별 이용권 확인)", ""),
     ("ecos", "statistics", "한국은행 ECOS 통계", "https://ecos.bok.or.kr/api/"),
-    ("naver", "theme_list", "네이버 증권 테마 목록·테마별 종목(웹 페이지, 개인·지인용)",
-     "https://finance.naver.com/sise/theme.naver"),
+    ("naver", "theme_list", "네이버 증권 테마 목록·테마별 종목(공개 JSON·웹 페이지, 개인·지인용)",
+     "https://stock.naver.com/market/stock/kr/theme"),
 ]
 
 # 데이터셋별 처음 만들 때의 메모(권한 값은 다른 데이터셋처럼 모두 unverified 로 시작 → 관리자 화면에서 정한다).
 LICENSE_NOTES: dict[tuple[str, str], str] = {
-    ("naver", "theme_list"): "공식 API 아닌 웹 페이지, 약관 원문 미확인. 개인·지인용 비공개 서비스 내부 이용 전제 — "
+    ("naver", "theme_list"): "공식 제휴 API 아닌 공개 JSON·웹 페이지, 약관 원문 미확인. 개인·지인용 비공개 서비스 내부 이용 전제 — "
                              "웹 공개·상업 이용·재배포 대상 아님. 테마 이름·구성 종목은 테마 화면에 쓰고, "
                              "네이버 편입 사유 문구는 public_web 허용 전까지 숨김.",
 }

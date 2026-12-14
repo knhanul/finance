@@ -66,8 +66,23 @@
 
 - n8n 등록 예: `{"job_type": "themes.naver_sync", "params": {}, "dedupe_key": "naver_sync:2026-12-15"}`. `themes.scores` 는 n8n 에서 naver_sync 작업이 `succeeded` 된 것을 확인한 뒤 등록하거나, 07:20 처럼 충분히 뒤에 둔다.
 - 내장 스케줄러의 `theme_rule_classify`(03:10)·`relation_suggest`(03:30)는 마이그레이션 0021 에서 「중지」로 바뀐다. 관리자 「작업 → 일정」에서 다시 켤 수 있다.
-- **처음 한 번은 미리보기로 확인한다:** 관리자 「작업 → 새 작업」에서 `themes.naver_sync` 를 `{"dry_run": true, "limit": 5}` 로 실행하면 DB 를 바꾸지 않고 받은 테마 수·종목 수·추가/해제 예정 수만 결과에 남긴다. 테마가 0건이거나 `unknown_codes` 가 대부분이면 페이지 구조가 바뀐 것이니 반영하지 않는다(`limit` 은 미리보기에서만 쓸 수 있다).
-- **급감 안전장치:** 받은 테마 수나 종목 연결 수가 직전보다 `NAVER_THEME_MAX_DROP_RATIO`(기본 0.3 = 30%) 이상 줄면 아무것도 덮어쓰지 않고 작업을 실패 처리한다(재시도 안 함). 관리자 「운영 상태」의 「네이버 테마 동기화」가 **주의**로 바뀌고 이유가 남는다. 네이버 페이지에서 실제로 테마가 줄었는지 확인한 뒤, 정말 줄었다면 `.env` 의 비율을 잠시 올려 한 번 실행하고 되돌린다.
+- **처음 한 번은 미리보기로 확인한다:** 관리자 「작업 → 새 작업」에서 `themes.naver_sync` 를 `{"dry_run": true, "limit": 5}` 로 실행하면 DB 를 바꾸지 않고 받은 테마 수·종목 수·추가/해제 예정 수만 결과에 남긴다. 테마가 0건이거나 `unknown_codes` 가 대부분이면 페이지 구조가 바뀐 것이니 반영하지 않는다(`limit` 은 미리보기에서만 쓸 수 있고, 받은 테마만 비교하므로 첫 동기화 뒤에도 급감 안전장치에 걸리지 않는다). 결과의 `source` 로 어느 출처에서 받았는지 확인한다.
+- **출처와 대체 경로:** 새 증권 사이트의 공개 JSON(`m.stock.naver.com/api/stocks/theme`)을 먼저 쓰고, 실패하면 기존 페이지(`finance.naver.com/sise/theme.naver`)로 넘어간다(`NAVER_THEME_SOURCES`). 작업 결과와 「운영 상태」 상세의 `source` 가 실제로 쓴 출처이고, 앞 출처가 실패했으면 그 이유가 `source_errors` 에 남는다. 리다이렉트는 네이버 도메인 안에서만 따라가며, 다른 도메인으로 가면 `REDIRECT_OFFSITE` 오류와 함께 이동할 주소(Location)를 남긴다.
+- **출처가 둘 다 실패할 때 서버에서 확인하는 법**(응답을 파일로 받아 개발 쪽에 전달하면 파서를 맞출 수 있다):
+
+  ```bash
+  UA='nuni-finance/1.0 (personal, non-commercial; theme sync once a day)'
+  curl -sS -A "$UA" -o theme_list.json -w '%{http_code} %{content_type} %{redirect_url}\n' \
+    'https://m.stock.naver.com/api/stocks/theme?page=1&pageSize=100'
+  sleep 2
+  curl -sS -A "$UA" -o theme_536.json -w '%{http_code} %{content_type} %{redirect_url}\n' \
+    'https://m.stock.naver.com/api/stocks/theme/536?page=1&pageSize=100'
+  sleep 2
+  curl -sS -A "$UA" -o legacy_list.html -D legacy_list.headers \
+    'https://finance.naver.com/sise/theme.naver?page=1'
+  ```
+
+- **급감 안전장치:** 받은 테마 수나 종목 연결 수가 직전보다 `NAVER_THEME_MAX_DROP_RATIO`(기본 0.3 = 30%) 이상 줄거나, 직전 테마 중 그 비율 이상의 번호가 이번 목록에 없으면(번호 체계 변경 의심) 아무것도 덮어쓰지 않고 작업을 실패 처리한다(재시도 안 함). 관리자 「운영 상태」의 「네이버 테마 동기화」가 **주의**로 바뀌고 이유가 남는다. 네이버 페이지에서 실제로 테마가 줄었는지 확인한 뒤, 정말 줄었다면 `.env` 의 비율을 잠시 올려 한 번 실행하고 되돌린다.
 - **출처 구분:** 네이버 테마는 slug `naver-<네이버 테마 번호>`, `themes.origin='naver'`, 연결은 `theme_stocks.origin='naver'`(관계 유형 direct). 해제는 삭제가 아니라 `status='removed'`, 목록에서 빠진 테마는 `historical`. 이력은 `theme_membership_history.actor='naver_sync'`. 관리자·규칙 출처 테마와 연결은 건드리지 않으며, 네이버 테마 안의 연결을 관리자가 직접 고치면(origin 이 admin 이 되면) 그 연결도 그대로 둔다. 관리자 테마와 이름이 같은 네이버 테마는 이름 뒤에 「(네이버)」가 붙는다.
 - **공급계약 관계:** 공시 회사(판매·공급) → 계약상대방(구매) 방향으로 `relation_type='customer'`, `origin='contract'`. 근거(evidence)에 접수번호·계약금액·매출액 대비·기간·계약일·DART 원문 링크를 남긴다. 상대방이 가려졌거나(공시유보·비공개·'A사') 비상장·동명 기업이면 관계 없이 `supply_contract_disclosures` 에만 기록한다(status 로 구분). 같은 두 회사의 관계가 rule·admin 출처로 이미 있으면 손대지 않는다. `RELATIONS_CONTRACT_AUTO_ACTIVE=true` 면 승인 없이 바로 active.
 

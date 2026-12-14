@@ -9,7 +9,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -67,8 +67,11 @@ class Settings(BaseSettings):
     dart_rate_limit_per_sec: float = 5.0
     dart_daily_limit: int = 20000
 
-    # ── 네이버 증권 테마(웹 페이지 수집, themes.naver_sync) ─────────
-    # 공개 API 가 아니라 웹 페이지를 읽는다. 개인·지인용 비공개 서비스 내부에서만 쓴다(공개 웹 게시 아님).
+    # ── 네이버 증권 테마(themes.naver_sync) ──────────────────────
+    # 로그인·키 없는 공개 JSON/웹 페이지를 읽는다. 개인·지인용 비공개 서비스 내부에서만 쓴다(공개 웹 게시 아님).
+    # 출처 순서(쉼표 구분): mobile_api = m.stock.naver.com JSON(새 사이트), legacy_html = finance.naver.com 페이지.
+    # 앞 출처가 실패하면 다음 출처로 넘어간다.
+    naver_theme_sources: str = "mobile_api,legacy_html"
     naver_user_agent: str = "nuni-finance/1.0 (personal, non-commercial; theme sync once a day)"
     naver_request_interval_seconds: float = Field(default=1.5, ge=1.0, le=10.0)  # 요청 사이 대기(초)
     naver_max_retries: int = Field(default=3, ge=0, le=5)  # 요청별 재시도 횟수(넘으면 작업 중단)
@@ -136,6 +139,20 @@ class Settings(BaseSettings):
     http_backoff_max_seconds: float = 60.0
 
     worker_poll_seconds: float = Field(default=5.0, ge=0.5)
+
+    @field_validator("naver_theme_sources")
+    @classmethod
+    def _check_naver_sources(cls, v: str) -> str:
+        names = [x.strip().lower() for x in (v or "").split(",") if x.strip()]
+        allowed = ("mobile_api", "legacy_html")
+        bad = [x for x in names if x not in allowed]
+        if not names or bad:
+            raise ValueError(f"NAVER_THEME_SOURCES 는 {', '.join(allowed)} 중에서 쉼표로 고른다"
+                             f"(잘못된 값: {bad or v!r})")
+        return ",".join(dict.fromkeys(names))
+
+    def naver_theme_source_list(self) -> list[str]:
+        return self.naver_theme_sources.split(",")
 
     def secret_values(self) -> list[str]:
         """로그 마스킹 대상 비밀값 목록."""

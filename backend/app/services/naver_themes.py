@@ -6,8 +6,10 @@
   네이버 분류는 사람이 정리한 것이라 승인 단계를 두지 않는다. 해제는 삭제하지 않고 status='removed'.
 - 모든 추가·해제·이름 변경은 theme_membership_history(actor='naver_sync')에 남긴다.
 - 기존 rule·admin·ai 출처 테마와 연결은 건드리지 않는다(네이버 테마에 관리자가 직접 넣은 연결도 그대로 둔다).
-- 안전장치: 받은 테마 수나 연결 수가 직전보다 NAVER_THEME_MAX_DROP_RATIO(기본 30%) 이상 줄면
-  아무것도 반영하지 않고 실패 처리하며, 운영 상태에 '주의'로 남긴다.
+- 안전장치: 받은 테마 수나 연결 수가 직전보다 NAVER_THEME_MAX_DROP_RATIO(기본 30%) 이상 줄거나,
+  직전 테마 중 그 비율 이상의 번호가 이번 목록에 없으면(번호 체계 변경 의심) 아무것도 반영하지 않고
+  실패 처리하며, 운영 상태에 '주의'로 남긴다.
+- 출처는 provider 가 정한다(새 JSON 우선, 실패하면 기존 페이지). 결과와 운영 상태에 쓴 출처(source)를 남긴다.
 """
 
 from __future__ import annotations
@@ -89,8 +91,14 @@ def _check_drop(label: str, prev: int, new: int, ratio: float) -> str | None:
 
 
 def apply_snapshot(session: Session, snapshot: list[ThemeSnapshot], *, max_drop_ratio: float = 0.3,
-                   dry_run: bool = False) -> dict[str, Any]:
-    """받은 스냅샷을 직전 상태와 비교해 반영한다. 급감이면 SyncGuardError(아무것도 쓰지 않음)."""
+                   dry_run: bool = False, partial: bool = False) -> dict[str, Any]:
+    """받은 스냅샷을 직전 상태와 비교해 반영한다. 급감이면 SyncGuardError(아무것도 쓰지 않음).
+
+    partial=True 는 일부 테마만 받은 미리보기(dry_run + limit)다. 수 비교 안전장치를 건너뛰고,
+    받지 않은 테마는 '빠짐'으로 세지 않는다.
+    """
+    if partial and not dry_run:
+        raise ValueError("partial 은 dry_run 에서만 쓸 수 있습니다")
     snapshot = [s for s in snapshot if s.theme.name]
     codes = {m.code for s in snapshot for m in s.members}
     stock_ids = _stock_ids(session, codes)
@@ -118,14 +126,24 @@ def apply_snapshot(session: Session, snapshot: list[ThemeSnapshot], *, max_drop_
             links[(ln.theme_id, ln.stock_id)] = ln
     prev_link_count = sum(1 for ln in links.values() if ln.origin == ORIGIN and ln.status == "active")
 
+    # 테마 번호 체계가 바뀌면(새 사이트 이전 등) 수와 연결 수는 그대로인데 번호만 대거 바뀐다.
+    # 직전 활성 테마 중 이번에 안 보인 번호가 기준 비율 이상이면 반영하지 않는다(대량 해제·재등록 방지).
+    seen_now = {s.theme.no for s in snapshot}
+    vanished = sum(1 for no, t in prev_themes.items() if t.status == "active" and no not in seen_now)
+    renumber = None
+    if not partial and prev_theme_count and vanished >= prev_theme_count * max_drop_ratio:
+        renumber = (f"테마 번호 대거 변경 의심: 직전 테마 {prev_theme_count:,}개 중 "
+                    f"{vanished:,}개 번호가 이번 목록에 없음 (기준 {max_drop_ratio * 100:.0f}%)")
     reasons = [r for r in (
         "받은 테마가 없습니다(페이지 구조 변경 또는 차단 가능성)" if not snapshot else None,
         "테마별 종목을 하나도 읽지 못했습니다(페이지 구조 변경 가능성)" if snapshot and not new_pairs else None,
-        _check_drop("테마 수", prev_theme_count, len(snapshot), max_drop_ratio),
-        _check_drop("종목 연결 수", prev_link_count, len(new_pairs), max_drop_ratio),
+        None if partial else _check_drop("테마 수", prev_theme_count, len(snapshot), max_drop_ratio),
+        None if partial else _check_drop("종목 연결 수", prev_link_count, len(new_pairs), max_drop_ratio),
+        renumber,
     ) if r]
     counts = {"themes_received": len(snapshot), "links_received": len(new_pairs),
               "prev_themes": prev_theme_count, "prev_links": prev_link_count,
+              "prev_themes_missing": vanished,
               "unknown_codes": len(unknown), "unknown_sample": unknown[:20]}
     if reasons:
         raise SyncGuardError("; ".join(reasons) + " — 반영하지 않았습니다. " + json.dumps(counts, ensure_ascii=False))
@@ -177,7 +195,7 @@ def apply_snapshot(session: Session, snapshot: list[ThemeSnapshot], *, max_drop_
 
     retired_ids: set[int] = set()
     for no, t in prev_themes.items():
-        if no not in seen_nos and t.status == "active":
+        if no not in seen_nos and t.status == "active" and not partial:
             stats["themes_retired"] += 1
             retired_ids.add(t.id)
             if not dry_run:
@@ -226,10 +244,13 @@ def apply_snapshot(session: Session, snapshot: list[ThemeSnapshot], *, max_drop_
         elif not dry_run:
             ln.last_verified_at = now  # 그대로 편입 중(이력은 남기지 않음)
 
+    received_ids = {t.id for t in theme_by_no.values() if t is not None and t.id is not None}
     # 연결 해제(삭제하지 않고 removed)
     for key, ln in links.items():
         if ln.origin != ORIGIN or ln.status != "active" or key in wanted:
             continue
+        if partial and ln.theme_id not in received_ids:
+            continue  # 이번에 받지 않은 테마의 연결
         stats["links_removed"] += 1
         if not dry_run:
             before = _link_after(ln)
@@ -268,17 +289,25 @@ def sync(session: Session, provider: Any, *, max_drop_ratio: float = 0.3, dry_ru
     except ProviderError as e:
         ops_status.sync_state(session, SYNC_NAME, "error", reason="네이버 페이지 수집 실패", error=e, now=now)
         raise
+    source = getattr(provider, "last_source", None)
+    fallback = dict(getattr(provider, "source_errors", None) or {})
     try:
-        result = apply_snapshot(session, snapshot, max_drop_ratio=max_drop_ratio, dry_run=dry_run)
+        result = apply_snapshot(session, snapshot, max_drop_ratio=max_drop_ratio, dry_run=dry_run,
+                                partial=limit is not None)
     except SyncGuardError as e:
         session.rollback()
-        ops_status.sync_state(session, SYNC_NAME, "warning", reason=str(e)[:300], now=now)
+        ops_status.sync_state(session, SYNC_NAME, "warning", reason=f"[{source}] {e}"[:300], now=now)
         raise
+    result["source"] = source
+    if fallback:  # 앞 출처가 실패해 다음 출처로 받은 경우(원인 확인용)
+        result["source_errors"] = {k: v[:300] for k, v in fallback.items()}
     if not dry_run:
         result["storage_object_id"] = _archive(provider, snapshot)
-        ops_status.sync_state(session, SYNC_NAME, "ok", detail={
-            k: result[k] for k in ("themes_received", "links_received", "themes_added", "themes_retired",
-                                   "links_added", "links_removed", "unknown_codes")}, now=now)
+        detail = {k: result[k] for k in ("source", "themes_received", "links_received", "themes_added",
+                                         "themes_retired", "links_added", "links_removed", "unknown_codes")}
+        if fallback:
+            detail["source_errors"] = result["source_errors"]
+        ops_status.sync_state(session, SYNC_NAME, "ok", detail=detail, now=now)
     return result
 
 

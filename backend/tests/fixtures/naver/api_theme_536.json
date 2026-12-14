@@ -1,0 +1,67 @@
+{
+ "groupInfo": {
+  "no": 536,
+  "name": "2차전지(LFP/리튬인산철)",
+  "totalCount": 3,
+  "changeRate": "1.25"
+ },
+ "themeDescription": "LFP 배터리 관련 종목(시험용 가상 설명).",
+ "stocks": [
+  {
+   "itemCode": "373220",
+   "stockName": "LG에너지솔루션",
+   "stockEndType": "stock",
+   "reutersCode": "373220.KS",
+   "closePrice": "401,000",
+   "fluctuationsRatio": "1.52",
+   "stockExchangeType": {
+    "code": "KS",
+    "name": "KOSPI"
+   }
+  },
+  {
+   "itemCode": "006400",
+   "stockName": "삼성SDI",
+   "stockEndType": "stock",
+   "reutersCode": "006400.KS",
+   "closePrice": "250,500",
+   "fluctuationsRatio": "0.80",
+   "stockExchangeType": {
+    "code": "KS",
+    "name": "KOSPI"
+   }
+  },
+  {
+   "itemCode": "247540",
+   "stockName": "에코프로비엠",
+   "stockEndType": "stock",
+   "reutersCode": "247540.KQ",
+   "closePrice": "120,300",
+   "fluctuationsRatio": "-0.33",
+   "stockExchangeType": {
+    "code": "KQ",
+    "name": "KOSDAQ"
+   }
+  },
+  {
+   "itemCode": "373220",
+   "stockName": "LG에너지솔루션",
+   "stockEndType": "stock"
+  },
+  {
+   "itemCode": "12345",
+   "stockName": "자리수 틀린 코드"
+  },
+  {
+   "itemCode": "000000",
+   "stockName": ""
+  }
+ ],
+ "themeItemInfoMap": {
+  "373220": " LFP 배터리 양산 라인 구축 및 북미 ESS 공급 계약 ",
+  "006400": "LFP 배터리 개발 및\nESS용 셀 공급"
+ },
+ "totalCount": 3,
+ "page": 1,
+ "pageSize": 100
+}
