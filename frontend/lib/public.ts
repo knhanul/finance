@@ -294,3 +294,30 @@ export function fmtMetric(v: number | boolean | null | undefined, def: MetricDef
   if (unit === "배") return `${num(v, 2)}배`;
   return num(v, 2);
 }
+
+// ── 현재 거래 세션(공개 화면 기본 기준일) ──
+export type MarketSession = {
+  now: string; today: string; phase: "pre" | "open" | "closed" | "holiday"; phase_label: string; is_open_day: boolean;
+  current_trade_date: string; confirmed_date: string | null; confirmed_is_current: boolean;
+};
+
+let sessionCache: { at: number; p: Promise<MarketSession> } | null = null;
+/** 현재 세션 정보. 한 화면에서 여러 번 불러도 1분 안에는 한 번만 요청한다. */
+export function fetchMarketSession(): Promise<MarketSession> {
+  const now = Date.now();
+  if (!sessionCache || now - sessionCache.at > 60_000) {
+    const p = publicApi<MarketSession>("/api/public/session");
+    p.catch(() => { sessionCache = null; });
+    sessionCache = { at: now, p };
+  }
+  return sessionCache.p;
+}
+
+/** 'YYYY-MM-DD' 또는 ISO 시각에서 KST 날짜(YYYY-MM-DD)를 뽑는다. */
+export function kstDate(v: string | null | undefined): string | null {
+  if (!v) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
+}

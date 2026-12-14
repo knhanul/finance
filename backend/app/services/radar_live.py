@@ -68,8 +68,17 @@ def choose(db, now, ranked):
     valid=set(db.scalars(select(Stock.short_code).where(Stock.short_code.in_(ordered),Stock.status=='listed',Stock.security_type=='stock',Stock.is_suspended.is_not(True),Stock.is_administrative.is_not(True),Stock.market.in_(['KOSPI','KOSDAQ']))))
     return [c for c in ordered if c in valid][:cap]
 
-def dashboard(db, now):
-    if not enabled('RADAR_WS_ENABLED') or not live_allowed(db) or not strict(db,'public_web') or not session_open(db,now): return []
+def last_snapshot_at(db, now):
+    """장외 시간에 보여줄 마지막 체결·호가 수신 시각(없으면 None)."""
+    if not enabled('RADAR_WS_ENABLED') or not live_allowed(db) or not strict(db,'public_web') or session_open(db,now): return None
+    return db.scalar(text("SELECT max(at) FROM radar_live_latest WHERE at<=:now AND kind IN ('trade','quote')"),{'now':now})
+
+
+def dashboard(db, now, at=None):
+    """최근 30초 체결·호가 관찰. at 을 주면(장외) 그 시각까지의 마지막 30초를 보여준다."""
+    if not enabled('RADAR_WS_ENABLED') or not live_allowed(db) or not strict(db,'public_web'): return []
+    if at is None and not session_open(db,now): return []
+    now=at or now
     rows=db.execute(text("SELECT code,kind,at,payload FROM radar_live_latest WHERE at>=:since AND at<=:now AND kind IN ('trade','quote')"),{'since':now-timedelta(seconds=30),'now':now}).all()
     grouped={}
     for code,kind,at,payload in rows: grouped.setdefault(code,{})[kind]=(at,payload)

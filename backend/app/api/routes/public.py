@@ -105,6 +105,15 @@ def _macro_public(db: Session, d: date | None) -> dict[str, Any]:
     return {"blocked": False, "items": (row.metrics.get("macro") if row else None) or {}}
 
 
+@router.get("/session")
+def session_view(db: Session = Depends(get_db)) -> dict:
+    """현재 거래 세션과 확정 분석일 — 화면이 '오늘 기준인지, 전 거래일 확정 기준인지' 표시하는 데 쓴다."""
+    from app.core.timeutil import now_kst
+    from app.services.market_session import current_session
+
+    return current_session(db, now_kst())
+
+
 @router.get("/home")
 def home(db: Session = Depends(get_db)) -> dict:
     d = _latest_summary_date(db)

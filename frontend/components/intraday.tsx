@@ -51,15 +51,21 @@ function Rows({ title, rows, metric }: { title: string; rows: IntradayItem[]; me
   );
 }
 
-export function IntradayMarketSection() {
+export function IntradayMarketSection({ title = "장중 시장·수급 변화 (토스 분봉)", limit = 5, className = "mt-12" }: { title?: string; limit?: number; className?: string }) {
   const [d, setD] = useState<SummaryResp | null>(null);
   const [err, setErr] = useState(false);
   useEffect(() => {
-    publicApi<SummaryResp>("/api/public/intraday/summary?limit=5").then(setD).catch(() => setErr(true));
-  }, []);
+    // 장중에는 스냅샷이 계속 갱신되므로 1분마다 다시 읽는다(장외에는 마지막 스냅샷이 그대로 남는다).
+    let alive = true;
+    const load = () => publicApi<SummaryResp>(`/api/public/intraday/summary?limit=${limit}`)
+      .then((x) => { if (alive) { setD(x); setErr(false); } }).catch(() => { if (alive) setErr(true); });
+    void load();
+    const t = setInterval(load, 60_000);
+    return () => { alive = false; clearInterval(t); };
+  }, [limit]);
   return (
-    <section className="mt-12">
-      <H2 aside={d && !d.blocked && d.available ? `${d.trade_date} ${hm(d.as_of)} 기준 · ${d.computed_at ? `${hm(d.computed_at)} 집계${d.stale ? " (갱신 지연)" : ""} · ` : ""}토스증권 1분봉` : "토스증권 1분봉"}>장중 시장·수급 변화 (토스 분봉)</H2>
+    <section className={className}>
+      <H2 aside={d && !d.blocked && d.available ? `${d.trade_date} ${hm(d.as_of)} 기준 · ${d.computed_at ? `${hm(d.computed_at)} 집계${d.stale ? " (갱신 지연)" : ""} · ` : ""}토스증권 1분봉` : "토스증권 1분봉"}>{title}</H2>
       {err ? <Empty>장중 분봉을 불러오지 못했습니다.</Empty> : !d ? <Empty>불러오는 중…</Empty> : d.blocked ? (
         <BlockedNote message={d.message} datasets={d.datasets} />
       ) : !d.available ? <Empty>{d.note ?? "장중 분봉 데이터가 없습니다."}</Empty> : (

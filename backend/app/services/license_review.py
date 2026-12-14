@@ -55,6 +55,8 @@ FEATURES: list[dict[str, Any]] = [
     _f("stories", "금융 이야기", "공개 화면", W, routes=["/stories", "/stories/{story_id}"],
        note="이야기마다 근거 데이터셋 전부의 공개 권한이 있어야 보임(권한 철회 시 즉시 숨김)"),
     _f("market", "시장의 흐름", "공개 화면", W, routes=["/market"], required=[PRICES], optional=[INDEX, FLOWS]),
+    _f("session", "현재 거래 세션", "공개 화면", W, routes=["/session"],
+       note="장중·장 마감 여부와 기준일(날짜)만 내보냄. 시세 숫자 없음"),
     _f("indices", "지수 차트", "공개 화면", W, routes=["/indices"], required=[INDEX]),
     _f("macro", "경제 이야기", "공개 화면", W, routes=["/macro"], required=[MACRO]),
     _f("leaders", "시장 주도주", "공개 화면", W, routes=["/leaders", "/leaders/{code}"], required=[PRICES],

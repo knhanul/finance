@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { AsOfNote } from "@/components/session";
 import { BlockedNote, Empty, H2, PublicShell } from "@/components/public";
 import { type Cond, fmtAsOf, fmtMetric, type HiddenItem, type HiddenResp, num, publicApi } from "@/lib/public";
 
@@ -113,6 +114,7 @@ export default function HiddenPage() {
             <H2 aside={`${ok.trade_date} 탐색 · 대상 ${ok.universe?.toLocaleString("ko-KR") ?? "—"}종목`}>
               {rows ? "내 조건으로 찾기" : type ? labels?.types[type] : "전체 종목"}
             </H2>
+            <AsOfNote date={ok.trade_date} />
             <div className="mb-4 flex flex-wrap items-center gap-3 text-sm">
               <label className="flex items-center gap-2"><span className="text-xs text-muted">정렬</span>
                 <select value={sort} onChange={(e) => setSort(e.target.value)} className="rounded border border-line bg-white px-2 py-1">

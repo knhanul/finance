@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { RankHeatmap } from "@/components/leader-charts";
+import { AsOfNote } from "@/components/session";
 import { BlockedNote, Change, Empty, H2, PublicShell } from "@/components/public";
 import { type LeaderItem, type LeadersResp, fmtAsOf, num, publicApi } from "@/lib/public";
 
@@ -133,6 +134,7 @@ export default function LeadersPage() {
             <H2 aside={`${ok.trade_date} 기준 · ${ok.ranked.toLocaleString("ko-KR")}종목 중`}>
               {PERIOD_LABEL[ok.period] ?? `${ok.period}일`} 주도주 순위
             </H2>
+            <AsOfNote date={ok.trade_date} />
             {ok.items.length === 0 ? <Empty>조건에 맞는 종목이 없습니다.</Empty> : (
               <LeaderTable items={ok.items.slice(0, 30)} labels={ok.labels} rankKey={rankKey} />
             )}

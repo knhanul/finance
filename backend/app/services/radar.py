@@ -199,11 +199,34 @@ def universe_reason(db, now):
     return '지정한 종목이 관찰 조건(상장·주권·정지/관리 아님·코스피/코스닥)에 맞지 않음'
 
 
-def dashboard(db):
+def in_session(db, now):
+    """정규장(09:00~15:30) 중인 거래일인가."""
+    calendar=db.get(MarketCalendar,(now.date(),'KRX'))
+    return bool(calendar and calendar.is_open and time(9)<=now.time()<time(15,30))
+
+
+def last_session(db, now):
+    """장외 시간에 보여줄 마지막 거래 세션: (세션 날짜, 마지막 분봉 시각) 또는 None."""
+    last=db.scalar(select(func.max(RadarBar.at)).where(RadarBar.at<=now))
+    if last is None: return None
+    last=last.astimezone(KST)
+    return last.date(),last
+
+
+def dashboard(db, now=None):
     from app.services.prediction import config
     version=config(db)['version']
-    now=now_kst(); since=now-timedelta(minutes=10)
-    rows=db.execute(select(RadarSignal,Stock).join(Stock,Stock.id==RadarSignal.stock_id).where(RadarSignal.at>=since,RadarSignal.version==version).order_by(RadarSignal.score.desc(),RadarSignal.at.desc()).limit(1000)).all()
+    now=now or now_kst()
+    # 장중에는 최근 10분, 장 마감 뒤·장 시작 전·휴장일에는 마지막 거래 세션 하루치를 보여준다(빈 화면 대신 마지막 데이터).
+    mode='live'; since=now-timedelta(minutes=10); until=now; session_date=now.date(); ref=now
+    if not in_session(db,now):
+        last=last_session(db,now)
+        if last:
+            mode='last_session'; session_date,last_bar=last
+            since=datetime.combine(session_date,time(9),KST); until=datetime.combine(session_date,time(15,30),KST)
+            # 순환 비교는 연속 매매 마지막 분(15:19)까지만 쓴다. 15:20 이후는 종가 단일가라 분봉 거래가 없다.
+            ref=min(last_bar,datetime.combine(session_date,time(15,19),KST))+timedelta(minutes=3)
+    rows=db.execute(select(RadarSignal,Stock).join(Stock,Stock.id==RadarSignal.stock_id).where(RadarSignal.at>=since,RadarSignal.at<=until,RadarSignal.version==version).order_by(RadarSignal.score.desc(),RadarSignal.at.desc()).limit(1000)).all()
     items=[]; seen=set()
     for s,stock in rows:
         if stock.id in seen: continue
@@ -219,7 +242,7 @@ def dashboard(db):
         values=[(st,n) for _,_,st,n in episodes(values,key=lambda r:r[0],at=lambda r:r[1])]
         nets=[n for st,n in values if st=='evaluated' and n is not None]
         stats.append({'horizon':h,'evaluated':len(nets),'excluded':len(values)-len(nets),'win_rate':round(100*sum(n>0 for n in nets)/len(nets),2) if nets else None,'mean_return':round(mean(nets),4) if nets else None})
-    discovery=rotation_dashboard(db,now); discovery.pop('_stock_ids',None)
+    discovery=rotation_dashboard(db,ref); discovery.pop('_stock_ids',None)
     for r in discovery['rotation']: r.pop('observed_codes',None)
     latest=db.scalar(select(func.max(RadarBar.collected_at)))
-    return {'as_of':now.isoformat(),'last_collection':latest.isoformat() if latest else None,'version':version,'items':items[:30],'themes':[{'name':k,'count':len(v)} for k,v in sorted(themes.items(),key=lambda kv:-len(kv[1]))][:15],'stats':stats,'configured_count':len(universe(db,now)), 'discovery':discovery}
+    return {'as_of':now.isoformat(),'mode':mode,'session_date':session_date.isoformat(),'window':{'from':since.isoformat(),'to':min(until,now).isoformat()},'last_collection':latest.isoformat() if latest else None,'version':version,'items':items[:30],'themes':[{'name':k,'count':len(v)} for k,v in sorted(themes.items(),key=lambda kv:-len(kv[1]))][:15],'stats':stats,'configured_count':len(universe(db,now)), 'discovery':discovery}

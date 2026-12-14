@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { NetBars } from "@/components/leader-charts";
+import { AsOfNote } from "@/components/session";
 import { BlockedNote, Empty, H2, PublicShell } from "@/components/public";
 import { type FlowTable, type FlowsResp, INVESTOR_LABELS, type MarketFlows, fmtKrw, num, publicApi } from "@/lib/public";
 
@@ -108,6 +109,7 @@ export default function FlowsPage() {
         <div className="mt-8 space-y-12">
           <section>
             <H2 aside={`${ok.trade_date} 기준 · 한국투자증권 Open API`}>시장별 투자자 매매</H2>
+            <AsOfNote date={ok.trade_date} />
             {Object.keys(ok.markets).length === 0 ? <Empty>해당일 시장별 매매동향이 없습니다.</Empty> : (
               <div className="grid gap-10 md:grid-cols-2 [&>*]:min-w-0">
                 {Object.entries(ok.markets).map(([k, m]) => <MarketBlock key={k} name={k === "KOSPI" ? "코스피" : "코스닥"} m={m} />)}

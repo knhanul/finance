@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { IntradayMarketSection } from "@/components/intraday";
 import { MarketCard } from "@/components/market-blocks";
+import { AsOfNote, isBehind, useMarketSession } from "@/components/session";
 import { BlockedNote, Change, Empty, H2, PublicShell } from "@/components/public";
 import { TempBar } from "@/components/theme-charts";
-import { fmtAsOf, fmtPeriod, type Home, type LeadersResp, num, publicApi, type ThemesResp } from "@/lib/public";
+import { fmtAsOf, fmtPeriod, type Home, kstDate, type LeadersResp, num, publicApi, type ThemesResp } from "@/lib/public";
 
 export default function HomePage() {
   const [data, setData] = useState<Home | null>(null);
@@ -17,7 +19,11 @@ export default function HomePage() {
     publicApi<LeadersResp>("/api/public/leaders?period=20").then(setLeaders).catch(() => setLeaders(null));
     publicApi<ThemesResp>("/api/public/themes").then(setThemes).catch(() => setThemes(null));
   }, []);
+  const session = useMarketSession();
   const lead = leaders && !leaders.blocked && leaders.available ? leaders : null;
+  // 확정 일봉이 현재 거래일보다 늦으면(장중·장 마감 직후) 오늘 장중 분봉 집계를 먼저 보여준다.
+  const showToday = !!session && !session.confirmed_is_current;
+  const todayTitle = session?.phase === "open" ? "오늘 장중 시장 (토스 분봉)" : session?.current_trade_date === session?.today ? "오늘 장 마감 시장 (토스 분봉)" : "최근 거래일 시장 (토스 분봉)";
   const hot = themes && !themes.blocked && themes.available ? themes : null;
 
   return (
@@ -34,6 +40,11 @@ export default function HomePage() {
                   <Link href={`/stories/${data.daily_story.id}`} className="hover:underline">{data.daily_story.title}</Link>
                 </h1>
                 {data.daily_story.subtitle && <p className="mt-2 text-lg text-muted">{data.daily_story.subtitle}</p>}
+                {isBehind(data.daily_story.data_as_of, session) && (
+                  <p className="mt-3 inline-block rounded border border-line bg-white px-2 py-1 text-xs text-muted">
+                    {kstDate(data.daily_story.data_as_of)} 시장으로 쓴 이야기입니다. 이야기는 확정 시세가 들어온 뒤 작성·검토를 거쳐 게시됩니다.
+                  </p>
+                )}
                 {data.daily_story.summary && <p className="mt-5 max-w-3xl text-[17px] leading-8">{data.daily_story.summary}</p>}
                 <p className="mt-4 text-xs text-muted">
                   데이터 기준 {fmtAsOf(data.daily_story.data_as_of)} ·{" "}
@@ -50,8 +61,11 @@ export default function HomePage() {
             )}
           </section>
 
+          {showToday && <IntradayMarketSection title={todayTitle} limit={3} className="" />}
+
           <section>
             <H2 aside={data.trade_date ? `${data.trade_date} 종가 기준` : undefined}>시장 기상도</H2>
+            <AsOfNote date={data.trade_date} />
             {Object.keys(data.markets).length === 0 ? (
               <Empty>아직 계산된 시장 분석이 없습니다.</Empty>
             ) : (

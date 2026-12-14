@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { AsOfNote } from "@/components/session";
 import { BlockedNote, Change, Empty, H2, PublicShell } from "@/components/public";
 import { RelationGraph, TempBar } from "@/components/theme-charts";
 import { fmtAsOf, num, publicApi, type ThemeBrief, type ThemesResp } from "@/lib/public";
@@ -69,6 +70,7 @@ export default function ThemesPage() {
 
           <section>
             <H2 aside={`${ok.trade_date} 기준 · ${ok.total_scored}개 테마`}>오늘의 인기 테마</H2>
+            <AsOfNote date={ok.trade_date} />
             <div className="overflow-x-auto">
               <table className="w-full text-sm md:min-w-[600px]" style={{ fontVariantNumeric: "tabular-nums" }}>
                 <thead>

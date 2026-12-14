@@ -5,6 +5,7 @@ import { LineChart } from "@/components/charts";
 import { IntradayMarketSection } from "@/components/intraday";
 import { MarketCard } from "@/components/market-blocks";
 import { BlockedNote, Change, Empty, H2, PublicShell } from "@/components/public";
+import { AsOfNote, useMarketSession } from "@/components/session";
 import Link from "next/link";
 import { type Blocked, INVESTOR_LABELS, type MarketMetrics, type MarketPublic, type StockBrief, num, publicApi } from "@/lib/public";
 
@@ -65,6 +66,7 @@ export default function MarketPage() {
   const [indices, setIndices] = useState<IndicesResp | null>(null);
   const [days, setDays] = useState(180);
   const [error, setError] = useState<string | null>(null);
+  const session = useMarketSession();
 
   useEffect(() => {
     publicApi<MarketResp>(`/api/public/market${date ? `?trade_date=${date}` : ""}`).then(setData).catch((e) => setError(e.message));
@@ -79,12 +81,11 @@ export default function MarketPage() {
       <p className="mt-2 text-sm text-muted">지수의 움직임과 시장 안쪽(오른 종목·내린 종목, 대형주·중소형주)을 나눠서 봅니다.</p>
 
       <div className="mt-6 flex flex-wrap items-center gap-3 text-sm">
-        <label className="flex items-center gap-2">
-          기준일
-          <select className="rounded border border-line bg-white px-2 py-1" value={date || data?.trade_date || ""} onChange={(e) => setDate(e.target.value)}>
-            {(data?.dates ?? []).map((d) => <option key={d} value={d}>{d}</option>)}
-          </select>
-        </label>
+        {session && (
+          <span className="rounded border border-line bg-white px-2 py-1">
+            {session.phase_label} · <strong>{session.current_trade_date}</strong> 기준
+          </span>
+        )}
         <label className="flex items-center gap-2">
           지수 기간
           <select className="rounded border border-line bg-white px-2 py-1" value={days} onChange={(e) => setDays(Number(e.target.value))}>
@@ -124,8 +125,22 @@ export default function MarketPage() {
 
       <IntradayMarketSection />
 
+      {data && (
+        <div className="mt-12 flex flex-wrap items-center justify-between gap-3 border-b-2 border-ink pb-2">
+          <h2 className="font-serif text-2xl font-semibold">확정 종가 분석</h2>
+          <label className="flex items-center gap-2 text-sm">
+            종가 기준일
+            <select className="rounded border border-line bg-white px-2 py-1" value={date || data.trade_date || ""} onChange={(e) => setDate(e.target.value)}>
+              {data.dates.map((d) => <option key={d} value={d}>{d}</option>)}
+            </select>
+            {date && <button type="button" className="text-xs text-muted underline" onClick={() => setDate("")}>최신으로</button>}
+          </label>
+        </div>
+      )}
+      {data && !date && <div className="mt-3"><AsOfNote date={data.trade_date} /></div>}
+
       {data && Object.entries(data.markets).map(([k, v]) => (
-        <section key={k} className="mt-12">
+        <section key={k} className="mt-8">
           <H2 aside={`${data.trade_date} 종가 기준`}>{k === "KOSPI" ? "코스피" : "코스닥"} 안쪽 들여다보기</H2>
           <MarketCard market={k} data={v} />
           {!v.blocked && (
