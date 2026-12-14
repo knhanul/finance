@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from datetime import date
 from typing import Any
@@ -33,6 +34,7 @@ DATASET_TITLES = {
     DS_FINANCIALS: "금융감독원 OpenDART 정기보고서 재무정보",
     "dart/disclosure_list": "금융감독원 OpenDART 공시검색",
     "manual_news/metadata": "관리자 등록 기사 링크·자체 요약",
+    "toss/minute_bars": "토스증권 Open API 1분봉(장중 잠정)",
 }
 
 
@@ -532,3 +534,64 @@ def build_forward_outlook(session: Session, d: date, phase: str) -> Built:
 
 BUILDERS.update({'outlook-pre':lambda s,d:build_forward_outlook(s,d,'pre'), 'outlook-post':lambda s,d:build_forward_outlook(s,d,'post')})
 JOB_TYPE_LABELS.update({'outlook-pre':'장전 조건부 시장 전망','outlook-post':'다음 거래일 조건부 전망'})
+
+
+# ── 장중·장 마감 이야기(토스 1분봉 스냅샷) ──────────────────────
+LIVE_RESEARCH_REQUESTS = [
+    "장중 잠정 수치입니다. 원인(왜 올랐는지·내렸는지)을 단정하지 마세요. "
+    "뉴스·공시 원문을 직접 확인해 URL·제목·발표일을 남길 수 있을 때만 possible_causes 에 쓰고, "
+    "그렇지 않으면 원인은 uncertainties 에 '확인 전'으로 쓰세요.",
+    "입력에 없는 가격·지수·등락률·거래대금을 만들지 마세요. 거래대금·시가총액 가중 등락률은 '추정'이라고 표현하세요.",
+    "장 마감 결과를 예측하거나 매수·매도를 권하지 마세요. "
+    "확정 수치는 다음 영업일 확정 시세로 다시 정리된다고 밝히세요.",
+]
+
+
+def build_live_story(session: Session, d: date, phase: str, subject: str | None = None) -> Built:
+    """intraday-story(phase=intraday) / close-story(phase=close). 오늘 날짜·새 스냅샷일 때만 만든다."""
+    from app.ai.jobs import get_ai_settings
+    from app.core.timeutil import now_kst
+    from app.services import intraday_story as live
+    from app.services.intraday import DS_MINUTE
+
+    if not get_ai_settings(session).get("intraday_stories", True):
+        raise LookupError("관리자 설정에서 장중·장 마감 이야기가 꺼져 있습니다(AI 설정 intraday_stories)")
+    now = now_kst()
+    if d != now.date():
+        raise LookupError(f"장중·장 마감 이야기는 오늘({now.date()})만 만들 수 있습니다")
+    job_type = live.INTRADAY if phase == "intraday" else live.CLOSE
+    if phase == "intraday" and (not subject or not re.fullmatch(rf"{d.isoformat()}T\d\d:\d\d", subject)):
+        raise ValueError("intraday-story subject 는 'YYYY-MM-DDTHH:MM'(오늘 날짜) 형식")
+    snap = live.load_snapshot(session)
+    if snap is None:
+        raise LookupError("장중 스냅샷이 없습니다(intraday 워커 확인)")
+    payload, computed_at = snap
+    live.check_ready(payload, computed_at, phase, now)
+    datasets, excluded = _gate(session, [DS_MINUTE], [DS_INDEX, DS_PRICES])
+    req = _base(job_type, d, datasets, excluded)
+    req["data_as_of"] = payload["as_of"] if phase == "intraday" else data_as_of(d)
+    req["subject"] = {"trade_date": d.isoformat(), "phase": phase, "slot": subject[-5:] if subject else None,
+                      "basis_label": live.basis_label(job_type, req["data_as_of"]),
+                      "snapshot_as_of": payload["as_of"]}
+    req["metrics"] = live.market_view(session, payload, include_index=DS_INDEX in datasets)
+    comps: dict[str, Any] = {"earlier_today": live.earlier_today(session, d, req["data_as_of"])}
+    if DS_PRICES in datasets:
+        prev = {}
+        for m in ("KOSPI", "KOSDAQ"):
+            p = _prev_summary(session, d, m)
+            if p:
+                prev[m] = {"trade_date": p.trade_date.isoformat(), "breadth": p.metrics["breadth"],
+                           "trading_value_display": p.metrics["trading_value"]["total_display"]}
+        comps["last_confirmed_day"] = prev or None
+    req["comparisons"] = comps
+    req["limitations"] = live.LIMITATIONS
+    req["research_requests"] = LIVE_RESEARCH_REQUESTS
+    return Built(req, datasets, excluded)
+
+
+SUBJECT_TYPES.add("intraday-story")
+BUILDERS.update({
+    "intraday-story": lambda s, d, subject: build_live_story(s, d, "intraday", subject),
+    "close-story": lambda s, d: build_live_story(s, d, "close"),
+})
+JOB_TYPE_LABELS.update({"intraday-story": "장중 이야기", "close-story": "장 마감 이야기"})

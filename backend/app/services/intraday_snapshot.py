@@ -196,6 +196,9 @@ def compute_snapshot(settings: Settings, prev_state: dict | None = None, *, now_
         })
     ranked = [x for x in items if x["change_rate"] is not None]
     as_of_ts = max(v[0] for v in last.values())
+    # 장중·장 마감 이야기(AI)용 전 종목 압축 행과 업종 집계. 공개 API 에는 내보내지 않는다(read_summary).
+    compact = [[x["code"], x["change_rate"], x["regular_price"] if x["regular_price"] is not None else x["last"],
+               x["volume"], x["prev_close"]] for x in items]
     payload = {
         "available": True, "source": it.SOURCE_LABEL, "dataset": it.DS_MINUTE, "trade_date": trade_date,
         "as_of": it.kst_iso(as_of_ts), "universe_count": len(syms), "stocks": len(items), "note": NOTE,
@@ -206,10 +209,22 @@ def compute_snapshot(settings: Settings, prev_state: dict | None = None, *, now_
                     "down": sum(1 for x in ranked if x["change_rate"] < 0),
                     "flat": sum(1 for x in ranked if x["change_rate"] == 0)},
         "ranked": len(ranked),
+        "rows": compact, "sector_stats": sector_stats(ranked),
     }
     payload["rank_ready"] = len(ranked)
     return {"payload": payload, "state": {"trade_date": trade_date, "s": state}, "trade_date": trade_date,
             "as_of_ts": as_of_ts, "elapsed_ms": round((time.perf_counter() - t0) * 1000)}
+
+
+def sector_stats(ranked: list[dict[str, Any]], min_count: int = 5) -> list[dict[str, Any]]:
+    """universe 업종(섹터)별 등락 집계. 등락률이 있는 종목만, min_count 종목 이상인 업종만. 평균 등락률 내림차순."""
+    acc: dict[str, list[float]] = {}
+    for x in ranked:
+        for sec in x.get("sectors") or []:
+            acc.setdefault(sec, []).append(x["change_rate"])
+    out = [{"name": k, "count": len(v), "up": sum(1 for r in v if r > 0), "down": sum(1 for r in v if r < 0),
+            "avg_rate": round(sum(v) / len(v), 2)} for k, v in acc.items() if len(v) >= min_count]
+    return sorted(out, key=lambda x: x["avg_rate"], reverse=True)
 
 
 # ── 저장·조회 ──────────────────────────────────────────────────
@@ -254,7 +269,8 @@ def read_summary(db: Session, now: datetime, limit: int = 30) -> dict[str, Any]:
     limit = max(1, min(int(limit), TOP_N))
     age = max(0, int((now - computed_at).total_seconds()))
     stale = market_window(now) and age > 300
-    out = {k: v for k, v in payload.items() if k not in ("top_gainers", "top_losers", "top_volume", "ranked")}
+    out = {k: v for k, v in payload.items()
+           if k not in ("top_gainers", "top_losers", "top_volume", "ranked", "rows", "sector_stats")}
     out |= {"limit": limit, "top_gainers": payload["top_gainers"][:limit], "top_losers": payload["top_losers"][:limit],
             "top_volume": payload["top_volume"][:limit], "computed_at": computed_at.astimezone(it.KST).isoformat(
                 timespec="seconds"), "age_seconds": age, "stale": stale, "elapsed_ms": elapsed_ms}

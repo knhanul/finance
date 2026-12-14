@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { IntradayMarketSection } from "@/components/intraday";
 import { MarketCard } from "@/components/market-blocks";
 import { AsOfNote, isBehind, useMarketSession } from "@/components/session";
+import { LIVE_NOTE, StoryBasis } from "@/components/story-basis";
 import { BlockedNote, Change, Empty, H2, PublicShell } from "@/components/public";
 import { TempBar } from "@/components/theme-charts";
 import { fmtAsOf, fmtPeriod, type Home, kstDate, type LeadersResp, num, publicApi, type ThemesResp } from "@/lib/public";
@@ -33,14 +34,20 @@ export default function HomePage() {
       {data && (
         <div className="space-y-12">
           <section aria-labelledby="today-story">
-            <p className="text-xs tracking-widest text-muted">오늘의 금융 이야기</p>
+            <p className="flex items-center gap-2 text-xs tracking-widest text-muted">
+              오늘의 금융 이야기 {data.daily_story && <StoryBasis story={data.daily_story} />}
+            </p>
             {data.daily_story ? (
               <article className="mt-2">
                 <h1 id="today-story" className="font-serif text-3xl font-semibold leading-tight sm:text-4xl">
                   <Link href={`/stories/${data.daily_story.id}`} className="hover:underline">{data.daily_story.title}</Link>
                 </h1>
                 {data.daily_story.subtitle && <p className="mt-2 text-lg text-muted">{data.daily_story.subtitle}</p>}
-                {isBehind(data.daily_story.data_as_of, session) && (
+                {data.daily_story.state && LIVE_NOTE[data.daily_story.state] ? (
+                  <p className="mt-3 inline-block rounded border border-line bg-white px-2 py-1 text-xs text-muted">
+                    {LIVE_NOTE[data.daily_story.state]}
+                  </p>
+                ) : isBehind(data.daily_story.data_as_of, session) && (
                   <p className="mt-3 inline-block rounded border border-line bg-white px-2 py-1 text-xs text-muted">
                     {kstDate(data.daily_story.data_as_of)} 시장으로 쓴 이야기입니다. 이야기는 확정 시세가 들어온 뒤 작성·검토를 거쳐 게시됩니다.
                   </p>

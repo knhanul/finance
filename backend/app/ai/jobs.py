@@ -37,11 +37,16 @@ DEFAULT_AI_SETTINGS: dict[str, Any] = {
     "hourly_limit": 6,
     "lease_seconds": 900,
     "auto_publish": False,    # 검증 통과 + 공개 권한 확인 시 자동 발행
+    # 장중·장 마감 이야기(토스 1분봉, 하루 최대 4회 추가 AI 호출). 끄면 작업을 만들지 않는다
+    "intraday_stories": True,
+    # 장중·장 마감 이야기는 시간이 지나면 의미가 없으므로 검증 통과 + 공개 권한 확인 시 바로 발행(기본 켬)
+    "intraday_auto_publish": True,
     # Worker 가 보고하는 ai_provider 값 중 허용 목록. 목록 밖(예: 승인 안 된 유료 API) 결과는 거부한다.
     "allowed_ai_providers": ["openclaw"],
     "model_note": "OpenClaw(MacBook) → Grok 구독. 자동화 이용 범위·한도는 사용자 확인 필요",
 }
 ACTIVE = ("queued", "leased")
+INTRADAY_TTL = timedelta(minutes=90)
 
 
 class AiQueueError(Exception):
@@ -65,6 +70,8 @@ def update_ai_settings(session: Session, changes: dict[str, Any]) -> dict[str, A
             raise ValueError(f"{k} 는 0 이상의 정수")
         if k == "lease_seconds" and v < 60:
             raise ValueError("lease_seconds 는 60 이상")
+        if k in ("paused", "auto_publish", "intraday_stories", "intraday_auto_publish") and not isinstance(v, bool):
+            raise ValueError(f"{k} 는 true/false")
         if k == "allowed_ai_providers" and (not isinstance(v, list) or not all(isinstance(x, str) for x in v)):
             raise ValueError("allowed_ai_providers 는 문자열 목록")
         cur[k] = v
@@ -151,9 +158,23 @@ def requeue_expired(session: Session) -> int:
     return n
 
 
+def expire_stale_intraday(session: Session) -> int:
+    """만든 지 90분이 지난 대기 중 장중 이야기는 쓰지 않는다(다음 슬롯·장 마감 이야기가 대신함)."""
+    n = 0
+    for job in session.scalars(select(AiJob).where(AiJob.job_type == "intraday-story", AiJob.status == "queued",
+                                                   AiJob.created_at < now_utc() - INTRADAY_TTL)
+                               .with_for_update(skip_locked=True)):
+        job.status, job.error, job.finished_at = "failed", "장중 이야기 만료(만든 뒤 90분 경과)", now_utc()
+        _log(session, job, "failed", error=job.error)
+        n += 1
+    session.commit()
+    return n
+
+
 def lease_next(session: Session, worker: str, job_types: list[str] | None = None) -> tuple[AiJob | None, str | None]:
     """(job, 비어 있는 이유). 일시중단·한도 초과면 작업을 주지 않는다."""
     requeue_expired(session)
+    expire_stale_intraday(session)
     cfg = get_ai_settings(session)
     if cfg["paused"]:
         return None, f"paused: {cfg.get('pause_reason') or '관리자 일시중단'}"
@@ -261,8 +282,10 @@ def submit_result(session: Session, job_id: int, worker: str, raw_text: str, *, 
             _log(session, job, "applied", **applied)
         else:
             story = _create_story(session, job, resp, validation)
-            if job.job_type not in ("radar-outlook", "outlook-pre", "outlook-post") and validation["passed"] and cfg["auto_publish"] and not blocked(session, story.license_scope,
-                                                                             "public_web"):
+            live = job.job_type in ("intraday-story", "close-story")
+            auto = cfg["intraday_auto_publish"] if live else cfg["auto_publish"]
+            if (job.job_type not in ("radar-outlook", "outlook-pre", "outlook-post") and validation["passed"] and auto
+                    and not blocked(session, story.license_scope, "public_web")):
                 _set_status(session, story, "published", "system:auto_publish")
     session.commit()
     return {"job_status": job.status, "response_id": resp.id, "story_id": story.id if story else None,

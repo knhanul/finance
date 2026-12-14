@@ -83,6 +83,8 @@ class AiSettingsIn(BaseModel):
     hourly_limit: int | None = Field(default=None, ge=0, le=1000)
     lease_seconds: int | None = Field(default=None, ge=60, le=7200)
     auto_publish: bool | None = None
+    intraday_stories: bool | None = None
+    intraday_auto_publish: bool | None = None
     allowed_ai_providers: list[str] | None = None
     model_note: str | None = Field(default=None, max_length=500)
 
@@ -135,6 +137,16 @@ class AiJobIn(BaseModel):
 
 @router.post("/ai/jobs")
 def create_job(body: AiJobIn, db: Session = Depends(get_db), user: str = Depends(require_admin)) -> dict:
+    if body.job_type in ("intraday-story", "close-story"):
+        from app.ai.live import enqueue_live_story
+
+        try:
+            job = enqueue_live_story(db, body.job_type, created_by=f"admin:{user}", force=body.force, priority=30)
+        except LicenseBlockedError as e:
+            raise _bad(e, 409) from e
+        except (ValueError, LookupError) as e:
+            raise _bad(e) from e
+        return _job_dict(job)
     d = body.trade_date or market.latest_price_date(db)
     if d is None:
         raise HTTPException(400, "저장된 시세가 없어 기준일을 정할 수 없습니다")

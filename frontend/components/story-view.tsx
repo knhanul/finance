@@ -3,6 +3,8 @@
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Empty, PublicShell } from "@/components/public";
+import Link from "next/link";
+import { LIVE_NOTE, StoryBasis } from "@/components/story-basis";
 import { fmtAsOf, publicApi, type StoryFull } from "@/lib/public";
 
 const CERTAINTY: Record<string, string> = { low: "확실성 낮음", medium: "확실성 보통", high: "확실성 높음" };
@@ -20,10 +22,18 @@ export function StoryView() {
       {error && <Empty>{error}</Empty>}
       {s && (
         <article className="mx-auto max-w-3xl">
-          <p className="text-xs tracking-widest text-muted">{s.label}</p>
+          <p className="flex items-center gap-2 text-xs tracking-widest text-muted">{s.label} <StoryBasis story={s} /></p>
           <h1 className="mt-2 font-serif text-3xl font-semibold leading-tight sm:text-4xl">{s.title}</h1>
           {s.subtitle && <p className="mt-2 text-lg text-muted">{s.subtitle}</p>}
           <p className="mt-3 text-xs text-muted">데이터 기준 {fmtAsOf(s.data_as_of)} · AI 작성, 자동 검증·관리자 확인 후 게시</p>
+          {s.replaced_by ? (
+            <p className="mt-3 rounded border border-accent bg-white px-3 py-2 text-sm">
+              더 새로운 이야기가 있습니다({s.replaced_by.basis_label ?? "최신"}):{" "}
+              <Link href={`/stories/${s.replaced_by.id}`} className="border-b border-ink">{s.replaced_by.title} →</Link>
+            </p>
+          ) : s.state && LIVE_NOTE[s.state] && (
+            <p className="mt-3 rounded border border-line bg-white px-3 py-2 text-xs text-muted">{LIVE_NOTE[s.state]}</p>
+          )}
           {s.summary && <p className="mt-6 border-l-2 border-ink pl-4 text-[17px] leading-8">{s.summary}</p>}
           <div className="mt-8 space-y-4 text-[16px] leading-8">
             {(s.story ?? "").split(/\n\s*\n/).map((p, i) => <p key={i}>{p}</p>)}

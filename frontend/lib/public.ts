@@ -26,9 +26,15 @@ export type StoryCard = {
   data_as_of: string | null;
   confidence: string | null;
   published_at: string | null;
+  /** 오늘의 금융 이야기 묶음만: intraday(장중 잠정) · close(장 마감 잠정) · confirmed(확정) */
+  state?: "intraday" | "close" | "confirmed" | null;
+  /** 화면 표시용 기준·상태. 예: "11:00 기준 장중", "장 마감 잠정", "확정" */
+  basis_label?: string | null;
 };
 
 export type StoryFull = StoryCard & {
+  /** 같은 날짜에 더 나중 기준(또는 확정) 이야기가 공개됐으면 그 이야기 */
+  replaced_by?: { id: number; title: string; story_type: string; basis_label: string | null } | null;
   story: string | null;
   body: {
     confirmed_facts?: { text: string; source_ids: string[] }[];

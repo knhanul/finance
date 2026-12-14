@@ -31,6 +31,7 @@ from app.services import company as company_svc
 from app.services import flows as flow_svc
 from app.services import hidden as hidden_svc
 from app.services import intraday as intraday_svc
+from app.services import intraday_story as live
 from app.services import leaders as leader_svc
 from app.services import theme_scores as theme_svc
 from app.services.business_reports import DS_DOCUMENT
@@ -50,6 +51,9 @@ def _story_public(s: AiStory, *, full: bool = False) -> dict[str, Any]:
     d = {"id": s.id, "story_type": s.story_type, "label": JOB_TYPE_LABELS.get(s.story_type, s.story_type),
          "title": s.title, "subtitle": s.subtitle, "summary": s.summary, "data_as_of": s.data_as_of,
          "confidence": s.confidence, "published_at": s.published_at}
+    if s.story_type in live.DAILY_FAMILY:
+        # 오늘의 금융 이야기 묶음: 기준·상태(장중 잠정 / 장 마감 잠정 / 확정)를 화면에 항상 표시
+        d |= {"state": live.state_of(s.story_type), "basis_label": live.basis_label(s.story_type, s.data_as_of)}
     if full:
         d |= {"story": s.story, "body": s.body,
               "sources": [{"type": x.source_type, "ref": x.ref, "url": x.url, "title": x.title,
@@ -65,10 +69,13 @@ def _story_visible(db, story):
     return True
 
 
-def _visible_stories(db: Session, story_type: str | None, limit: int) -> list[AiStory]:
+def _visible_stories(db: Session, story_type: str | None, limit: int,
+                     exclude: tuple[str, ...] = ()) -> list[AiStory]:
     q = select(AiStory).where(AiStory.status == "published").order_by(AiStory.published_at.desc())
     if story_type:
         q = q.where(AiStory.story_type == story_type)
+    if exclude:
+        q = q.where(AiStory.story_type.not_in(exclude))
     out = []
     for s in db.scalars(q.limit(limit * 3)):
         if _story_visible(db,s):
@@ -76,6 +83,27 @@ def _visible_stories(db: Session, story_type: str | None, limit: int) -> list[Ai
         if len(out) >= limit:
             break
     return out
+
+
+def _daily_family(db: Session, limit: int = 30) -> list[AiStory]:
+    """오늘의 금융 이야기 묶음(장중·장 마감·확정)을 '최근 거래일 → 확정 > 마감 > 장중 → 늦은 기준시각' 순으로."""
+    q = (select(AiStory).where(AiStory.status == "published", AiStory.story_type.in_(live.DAILY_FAMILY))
+         .order_by(AiStory.published_at.desc()).limit(limit))
+    rows = [s for s in db.scalars(q) if _story_visible(db, s)]
+    return sorted(rows, key=lambda s: live.family_sort_key(s.story_type, s.data_as_of), reverse=True)
+
+
+def _replaced_by(db: Session, s: AiStory) -> dict[str, Any] | None:
+    """같은 날짜에 더 나중 기준(또는 확정) 이야기가 공개됐으면 그 이야기."""
+    if s.story_type not in live.DAILY_FAMILY:
+        return None
+    mine = live.family_sort_key(s.story_type, s.data_as_of)
+    for o in _daily_family(db):
+        k = live.family_sort_key(o.story_type, o.data_as_of)
+        if o.id != s.id and k[0] == mine[0] and k > mine:
+            return {"id": o.id, "title": o.title, "story_type": o.story_type,
+                    "basis_label": live.basis_label(o.story_type, o.data_as_of)}
+    return None
 
 
 def _market_public(db: Session, row: MarketSummary) -> dict[str, Any]:
@@ -117,7 +145,7 @@ def session_view(db: Session = Depends(get_db)) -> dict:
 @router.get("/home")
 def home(db: Session = Depends(get_db)) -> dict:
     d = _latest_summary_date(db)
-    daily = _visible_stories(db, "daily-story", 1)
+    daily = _daily_family(db)[:1]
     markets: dict[str, Any] = {}
     if d:
         for m in ("KOSPI", "KOSDAQ"):
@@ -127,7 +155,7 @@ def home(db: Session = Depends(get_db)) -> dict:
     return {
         "trade_date": d,
         "daily_story": _story_public(daily[0]) if daily else None,
-        "stories": [_story_public(s) for s in _visible_stories(db, None, 6)],
+        "stories": [_story_public(s) for s in _visible_stories(db, None, 6, exclude=live.LIVE_TYPES)],
         "markets": markets,
         "macro": _macro_public(db, d),
     }
@@ -135,7 +163,9 @@ def home(db: Session = Depends(get_db)) -> dict:
 
 @router.get("/stories")
 def stories(story_type: str | None = None, limit: int = Query(20, le=100), db: Session = Depends(get_db)) -> list:
-    return [_story_public(s) for s in _visible_stories(db, story_type, limit)]
+    # 목록에서는 시간이 지나면 대체되는 장중 이야기를 빼고, 유형을 지정하면 그대로 보여 준다
+    exclude = () if story_type else (live.INTRADAY,)
+    return [_story_public(s) for s in _visible_stories(db, story_type, limit, exclude=exclude)]
 
 
 @router.get("/stories/{story_id}")
@@ -143,7 +173,7 @@ def story(story_id: int, db: Session = Depends(get_db)) -> dict:
     s = db.get(AiStory, story_id)
     if s is None or s.status != "published" or not _story_visible(db,s):
         raise HTTPException(404, "공개된 이야기가 아닙니다")
-    return _story_public(s, full=True)
+    return _story_public(s, full=True) | {"replaced_by": _replaced_by(db, s)}
 
 
 @router.get("/market")

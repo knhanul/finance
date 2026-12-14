@@ -400,6 +400,13 @@ def run_ai_enqueue(ctx: JobContext, p: dict[str, Any]) -> dict[str, Any]:
     from app.ai import jobs as ai_jobs  # 순환 import 방지
 
     job_type = p.get("job_type") or "daily-story"
+    if job_type in ("intraday-story", "close-story"):
+        # 장중·장 마감 이야기: 오늘 날짜, 최신 장중 스냅샷 기준. slot 생략 시 현재 시각의 정시
+        from app.ai.live import enqueue_live_story
+
+        job = enqueue_live_story(ctx.session, job_type, created_by="scheduler", slot=p.get("slot"),
+                                 force=bool(p.get("force")))
+        return {"ai_job_id": job.id, "job_type": job_type, "subject": job.dedupe_key, "status": job.status}
     d = _date(p, "trade_date", None) if p.get("trade_date") else market.latest_price_date(ctx.session)
     if d is None:
         raise LookupError("저장된 공공데이터 시세가 없습니다")
@@ -431,8 +438,8 @@ REGISTRY: dict[str, JobSpec] = {s.job_type: s for s in [
             '{"trade_date": "YYYY-MM-DD"} (생략 시 최신 시세일)'),
     JobSpec("ai.enqueue", None, "AI 해설 작업 생성(권한 확인 후)", run_ai_enqueue,
             '{"job_type": "daily-story|market-summary|macro-analysis|market-leaders|theme-analysis|hidden-growth|'
-            'historical-analysis|weekly-story", '
-            '"trade_date": "...", "force": false}'),
+            'historical-analysis|weekly-story|intraday-story|close-story", '
+            '"trade_date": "...", "force": false, "slot": "HH:MM(intraday-story, 생략 시 현재 정시)"}'),
     JobSpec("kis.market_flows", "kis", "시장별 투자자 매매동향(KIS, 코스피·코스닥)", run_kis_market_flows,
             '{"base_date": "YYYY-MM-DD"} (생략 시 오늘)'),
     JobSpec("kis.investor_flows", "kis", "종목별 투자자 매매동향(KIS, 거래대금 상위 종목)", run_kis_stock_flows,

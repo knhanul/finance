@@ -7,7 +7,7 @@ import { api, fmtDate } from "@/lib/api";
 
 type AiSettings = {
   paused: boolean; pause_reason: string | null; daily_limit: number; hourly_limit: number; lease_seconds: number;
-  auto_publish: boolean; allowed_ai_providers: string[]; model_note: string;
+  auto_publish: boolean; intraday_stories: boolean; intraday_auto_publish: boolean; allowed_ai_providers: string[]; model_note: string;
 };
 type Overview = {
   settings: AiSettings;
@@ -133,6 +133,14 @@ export default function AiPage() {
             <label className="ml-4 flex items-center gap-2">
               <input type="checkbox" checked={ov.settings.auto_publish} onChange={(e) => putSettings({ auto_publish: e.target.checked }, "자동 발행 설정을 바꿨습니다")} />
               검증 통과 시 자동 발행(공개 권한 확인된 경우만)
+            </label>
+            <label className="ml-4 flex items-center gap-2">
+              <input type="checkbox" checked={ov.settings.intraday_stories} onChange={(e) => putSettings({ intraday_stories: e.target.checked }, "장중·장 마감 이야기 설정을 바꿨습니다")} />
+              장중·장 마감 이야기 만들기(하루 최대 4회 추가 AI 호출)
+            </label>
+            <label className="ml-4 flex items-center gap-2">
+              <input type="checkbox" checked={ov.settings.intraday_auto_publish} onChange={(e) => putSettings({ intraday_auto_publish: e.target.checked }, "장중 이야기 자동 발행 설정을 바꿨습니다")} />
+              장중·장 마감 이야기 검증 통과 시 바로 발행
             </label>
           </div>
           <p className="mt-2 text-xs text-muted">{ov.settings.model_note} · 허용 목록에 없는 제공처(예: 승인되지 않은 유료 API)의 결과는 거부됩니다.</p>
