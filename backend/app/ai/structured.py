@@ -17,7 +17,15 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from app.ai.validate import CODE_RE, FORBIDDEN, INJECTION_TRACES, extract_json, numbers_in, unmatched_numbers
+from app.ai.validate import (
+    CODE_RE,
+    FORBIDDEN,
+    INJECTION_TRACES,
+    extract_json,
+    key_numbers,
+    numbers_in,
+    unmatched_numbers,
+)
 from app.db.models import AiJob
 from app.services.themes import RELATION_TYPES
 
@@ -178,6 +186,7 @@ def validate_discovery(raw: str, request: dict[str, Any]
     summaries = request.get("business_summaries") or {}
     catalog = {t["slug"] for t in request.get("theme_catalog") or []}
     allowed_nums = numbers_in(request)
+    periods = key_numbers(request)
     points = []
     for i, cp in enumerate((obj.get("common_points") or [])[:8]):
         where = f"common_points[{i}]"
@@ -209,7 +218,7 @@ def validate_discovery(raw: str, request: dict[str, Any]
         if not evs:
             ck.err("no_evidence", f"{where}: 근거 없는 공통점 — uncertainties 로 옮겨야 함")
             continue
-        bad = unmatched_numbers(text, allowed_nums | numbers_in(ev_titles))
+        bad = unmatched_numbers(text, allowed_nums | numbers_in(ev_titles), periods)
         if bad:
             ck.err("number_not_in_request", f"{where}: 요청·근거에 없는 수치 {bad[:5]}")
             continue
@@ -221,7 +230,7 @@ def validate_discovery(raw: str, request: dict[str, Any]
     name = _str(obj.get("proposed_name"), 40) or None
     desc = _str(obj.get("proposed_description"), 500) or None
     for where, t in (("proposed_name", name or ""), ("proposed_description", desc or "")):
-        if t and (ck.bad_words(where, t) or unmatched_numbers(t, allowed_nums)):
+        if t and (ck.bad_words(where, t) or unmatched_numbers(t, allowed_nums, periods)):
             ck.err("bad_text", f"{where}: 사용할 수 없는 표현 또는 수치")
             name = None if where == "proposed_name" else name
             desc = None if where == "proposed_description" else desc

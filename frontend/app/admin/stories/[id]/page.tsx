@@ -78,6 +78,12 @@ export default function StoryAdmin() {
           )}
           {s.status === "published" && <Button onClick={() => run(() => api(`/api/admin/stories/${s.id}/status`, { method: "POST", body: JSON.stringify({ status: "unpublished" }) }), "게시를 중단했습니다")}>게시 중단</Button>}
           {["draft", "held", "unpublished"].includes(s.status) && <Button onClick={() => run(() => api(`/api/admin/stories/${s.id}/status`, { method: "POST", body: JSON.stringify({ status: "rejected" }) }), "반려했습니다")}>반려</Button>}
+          {["draft", "held"].includes(s.status) && (
+            <Button onClick={() => run(async () => {
+              const r = await api<{ validation: { passed: boolean; errors: Issue[] } | null }>(`/api/admin/stories/${s.id}/revalidate`, { method: "POST" });
+              setLastCheck(r.validation);
+            }, "현재 검증 규칙으로 다시 검증했습니다")}>재검증</Button>
+          )}
           {!edit && s.status !== "rejected" && <Button variant="ghost" onClick={() => setEdit({ title: s.title, subtitle: s.subtitle ?? "", summary: s.summary ?? "", story: s.story ?? "" })}>본문 수정</Button>}
         </div>
       </Section>

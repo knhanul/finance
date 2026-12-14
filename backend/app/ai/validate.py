@@ -120,6 +120,10 @@ SPECULATIVE = ["것으로 보인다", "것으로 보입니다", "전망",
 NUM_RE = re.compile(r"(?<![0-9A-Za-z.,])([-+]?\d{1,3}(?:,\d{3})+(?:\.\d+)?|[-+]?\d+(?:\.\d+)?)")
 CODE_RE = re.compile(r"(?<!\d)(\d{6})(?!\d)")
 UNIT_AFTER_RE = re.compile(r"^\s*(%|％|퍼센트|%p|포인트|pt|원|배|조|억|만|bp)")
+# 기간 단위: "52주 신고가", "60일 수익률", "20거래일" 처럼 숫자가 값이 아니라 집계 기간을 가리키는 표현
+PERIOD_AFTER_RE = re.compile(r"^\s*(거래일|영업일|개월|분기|달|일|주|년|시간|분)")
+# 분석에서 흔히 쓰는 표준 기간(이동평균·수익률·신고가). 기간 단위가 붙은 경우에만 허용한다
+STANDARD_PERIODS = frozenset(Decimal(x) for x in (5, 10, 20, 30, 52, 60, 90, 120, 180, 200, 240, 250, 252, 365))
 
 
 def extract_json(raw: str) -> dict[str, Any] | None:
@@ -173,6 +177,26 @@ def numbers_in(obj: Any) -> set[Decimal]:
     return out
 
 
+def key_numbers(obj: Any) -> set[Decimal]:
+    """요청 JSON 의 항목 이름(dict 키)에 든 숫자. new_high_52w → 52, ret_60 → 60, cumulative_5d → 5.
+
+    값이 아니라 집계 기간을 뜻하므로, 본문에서 기간 단위가 붙은 숫자를 대조할 때만 쓴다."""
+    out: set[Decimal] = set()
+
+    def walk(x: Any) -> None:
+        if isinstance(x, dict):
+            for k, v in x.items():
+                if isinstance(k, str):
+                    out.update(Decimal(part) for part in re.findall(r"\d+", k))
+                walk(v)
+        elif isinstance(x, (list, tuple)):
+            for v in x:
+                walk(v)
+
+    walk(obj)
+    return out
+
+
 def _matches(n: Decimal, allowed: set[Decimal]) -> bool:
     places = max(0, -n.as_tuple().exponent) if isinstance(n.as_tuple().exponent, int) else 0
     for r in allowed:
@@ -184,7 +208,10 @@ def _matches(n: Decimal, allowed: set[Decimal]) -> bool:
     return False
 
 
-def unmatched_numbers(text: str, allowed: set[Decimal]) -> list[str]:
+def unmatched_numbers(text: str, allowed: set[Decimal], periods: set[Decimal] | frozenset[Decimal] = frozenset()
+                      ) -> list[str]:
+    """요청 값(allowed)에 없는 수치. periods(요청 항목 이름의 숫자)와 표준 기간은 기간 단위가 붙을 때만 허용."""
+    period_ok = STANDARD_PERIODS | set(periods)
     bad = []
     for m in NUM_RE.finditer(text):
         tok = m.group(1)
@@ -199,6 +226,10 @@ def unmatched_numbers(text: str, allowed: set[Decimal]) -> list[str]:
             continue
         # 단위 없는 0~10 정수는 서수·개수 표현(두 가지, 3문장 등)으로 보고 허용
         if not is_measure and n == n.to_integral_value() and 0 <= n <= 10:
+            continue
+        # 기간 표현(52주·60일·20거래일): 요청 항목 이름의 숫자나 표준 기간이면 허용
+        if (not is_measure and "," not in tok and n in period_ok
+                and PERIOD_AFTER_RE.match(text[m.end():m.end() + 4])):
             continue
         if not _matches(n, allowed):
             bad.append(tok)
@@ -247,16 +278,17 @@ def validate_response(raw: str, request: dict[str, Any], *, known_stock_codes: s
 
     # 3. 수치 대조
     allowed = numbers_in(request)
+    periods = key_numbers(request)
     for field, text in _texts(r).items():
-        bad = unmatched_numbers(text, allowed)
+        bad = unmatched_numbers(text, allowed, periods)
         if bad:
             err("number_not_in_request", f"{field}: 요청 데이터에 없는 수치", numbers=bad[:10])
     for i, c in enumerate(r.possible_causes):
         ev_nums = allowed | numbers_in([e.title for e in c.evidence])
-        bad = unmatched_numbers(c.text, ev_nums)
+        bad = unmatched_numbers(c.text, ev_nums, periods)
         if bad:
             err("number_not_in_request", f"possible_causes[{i}]: 요청·근거 제목에 없는 수치", numbers=bad[:10])
-        elif unmatched_numbers(c.text, allowed):
+        elif unmatched_numbers(c.text, allowed, periods):
             warn("number_from_external", f"possible_causes[{i}]: 외부 근거 제목의 수치 사용(미확인)")
 
     # 4. 종목코드

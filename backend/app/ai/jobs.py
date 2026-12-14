@@ -387,6 +387,29 @@ def change_status(session: Session, story: AiStory, status: str, actor: str, rea
     return story
 
 
+def _revalidate(session: Session, story: AiStory) -> dict[str, Any] | None:
+    """저장된 응답 + 현재 본문을 같은 요청 데이터로, 지금의 검증 규칙으로 다시 검증한다(상태 반영 포함).
+
+    held ↔ draft 만 바꾸고 게시·반려 상태는 그대로 둔다. 원래 AI 작업이 없으면 None."""
+    editable = ("title", "subtitle", "summary", "story")
+    others = json.dumps({"title": story.title, "subtitle": story.subtitle, "summary": story.summary, **story.body},
+                        ensure_ascii=False)
+    story.story = with_disclaimer(story.story, others=others)
+    job = session.get(AiJob, story.job_id) if story.job_id else None
+    if job is None:
+        return None
+    resp = session.get(AiResponse, story.response_id) if story.response_id else None
+    candidate = {**((resp.parsed_json if resp else None) or {}),
+                 **{k: getattr(story, k) for k in editable}, **story.body}
+    codes = set(session.scalars(select(Stock.short_code)))
+    _, validation = validate_response(json.dumps(candidate, ensure_ascii=False), job.request_json,
+                                      known_stock_codes=codes)
+    story.validation_passed = validation["passed"]
+    if story.status in ("draft", "held"):
+        story.status = "draft" if validation["passed"] else "held"
+    return validation
+
+
 def edit_story(session: Session, story: AiStory, changes: dict[str, Any], actor: str) -> dict[str, Any]:
     """관리자 수정. 수정 전 값을 이력에 남기고 같은 요청 데이터로 재검증한다."""
     editable = ("title", "subtitle", "summary", "story")
@@ -395,25 +418,30 @@ def edit_story(session: Session, story: AiStory, changes: dict[str, Any], actor:
         if k not in editable:
             raise ValueError(f"수정할 수 없는 항목: {k}")
         setattr(story, k, v)
-    others = json.dumps({"title": story.title, "subtitle": story.subtitle, "summary": story.summary, **story.body},
-                        ensure_ascii=False)
-    story.story = with_disclaimer(story.story, others=others)
-    job = session.get(AiJob, story.job_id) if story.job_id else None
-    validation = None
-    if job is not None:
-        resp = session.get(AiResponse, story.response_id) if story.response_id else None
-        candidate = {**((resp.parsed_json if resp else None) or {}),
-                     **{k: getattr(story, k) for k in editable}, **story.body}
-        codes = set(session.scalars(select(Stock.short_code)))
-        _, validation = validate_response(json.dumps(candidate, ensure_ascii=False), job.request_json,
-                                          known_stock_codes=codes)
-        story.validation_passed = validation["passed"]
-        if story.status in ("draft", "held"):
-            story.status = "draft" if validation["passed"] else "held"
+    validation = _revalidate(session, story)
     session.add(AiStoryEvent(story_id=story.id, action="edited", actor=actor,
                              detail={"before": before, "revalidated": validation}))
     session.commit()
     return {"validation": validation}
+
+
+def revalidate_story(session: Session, story: AiStory, actor: str) -> dict[str, Any]:
+    """본문을 고치지 않고 현재 검증 규칙으로 다시 검증한다(규칙 개선 후 보류 콘텐츠 재확인용).
+    통과하면 held → draft(게시 대기)로 바뀔 뿐 자동 게시하지 않는다."""
+    before = story.status
+    validation = _revalidate(session, story)
+    session.add(AiStoryEvent(story_id=story.id, action="revalidated", actor=actor,
+                             detail={"from": before, "to": story.status, "revalidated": validation}))
+    session.commit()
+    return {"validation": validation, "status": story.status}
+
+
+def latest_validation(session: Session, story: AiStory) -> dict[str, Any] | None:
+    """수정·재검증 이력이 있으면 그 최신 결과, 없으면 None(처음 응답의 검증 결과를 쓴다)."""
+    ev = session.scalar(select(AiStoryEvent).where(AiStoryEvent.story_id == story.id,
+                                                   AiStoryEvent.action.in_(("edited", "revalidated")))
+                        .order_by(AiStoryEvent.id.desc()).limit(1))
+    return (ev.detail or {}).get("revalidated") if ev else None
 
 
 def mark_running_count(session: Session) -> dict[str, int]:

@@ -224,7 +224,7 @@ def story_detail(story_id: int, db: Session = Depends(get_db)) -> dict:
     events = db.scalars(select(AiStoryEvent).where(AiStoryEvent.story_id == s.id).order_by(AiStoryEvent.id))
     pub = license_status(db, list(s.license_scope), "public_web")
     return {**_story_dict(s, full=True),
-            "validation": resp.validation if resp else None,
+            "validation": ai.latest_validation(db, s) or (resp.validation if resp else None),
             "public_web": pub,
             "publishable": all(v in ("allowed", "conditional") for v in pub.values()),
             "events": [{"action": e.action, "actor": e.actor, "detail": e.detail, "at": e.at} for e in events]}
@@ -248,6 +248,35 @@ def edit_story(story_id: int, body: StoryEditIn, db: Session = Depends(get_db),
         raise HTTPException(400, "변경 항목 없음")
     res = ai.edit_story(db, s, changes, user)
     return {**_story_dict(s), **res}
+
+
+@router.post("/stories/{story_id}/revalidate")
+def revalidate_story(story_id: int, db: Session = Depends(get_db), user: str = Depends(require_admin)) -> dict:
+    """본문 수정 없이 현재 검증 규칙으로 다시 검증. 통과하면 보류 → 게시 대기(자동 게시 없음)."""
+    s = db.get(AiStory, story_id)
+    if s is None:
+        raise HTTPException(404, "콘텐츠 없음")
+    res = ai.revalidate_story(db, s, user)
+    return {**_story_dict(s), **res}
+
+
+class RevalidateHeldIn(BaseModel):
+    limit: int = Field(default=50, ge=1, le=500)
+
+
+@router.post("/stories/revalidate-held")
+def revalidate_held(body: RevalidateHeldIn, db: Session = Depends(get_db), user: str = Depends(require_admin)) -> dict:
+    """보류(held) 콘텐츠를 최신 것부터 limit 건 다시 검증한다. 통과한 것은 게시 대기(draft)로 바뀐다."""
+    rows = list(db.scalars(select(AiStory).where(AiStory.status == "held").order_by(AiStory.id.desc())
+                           .limit(body.limit)))
+    out = []
+    for s in rows:
+        res = ai.revalidate_story(db, s, user)
+        v = res["validation"]
+        out.append({"id": s.id, "title": s.title, "status": s.status,
+                    "passed": v["passed"] if v else None,
+                    "errors": [e["code"] for e in (v or {}).get("errors", [])]})
+    return {"checked": len(out), "now_draft": sum(1 for x in out if x["status"] == "draft"), "items": out}
 
 
 class PublishIn(BaseModel):
