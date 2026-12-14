@@ -169,3 +169,16 @@ cd frontend && npm install && BACKEND_URL=http://localhost:8000 npm run dev
 ## 투자 레이더 확장판
 
 장중 분봉 기반 탐지, 신호 이력과 비용 반영 가상 성과, AI 조건부 전망 해설을 추가했습니다. 기존 홈페이지는 `/past`에서 확인할 수 있습니다. 배포 설정·권한·제약 및 미완료 기능은 [투자 레이더 개편 가이드](docs/RADAR_UPGRADE.md)를 참고하세요.
+
+## 투자 레이더 2차
+자동 관찰군 및 장중 순위·테마 분석: [적용 안내](docs/RADAR_DISCOVERY.md).
+
+### 투자 레이더 3차
+실시간 체결·호가 및 선택형 장중 순위/수급 추정 수집: [운영 안내](docs/RADAR_LIVE.md).
+
+## 투자 레이더 4차 — 미래 전망
+
+`/outlook`에서 장전·장후 전망, 스윙 관찰, 신규 테마 후보, 후발 관계 및 뉴스·공시를 확인합니다. 기본 비활성, 이용 권한 확인 후 활성화합니다. 상세 설정과 제한은 [4차 전망 안내](docs/RADAR_OUTLOOK.md)를 참조하세요.
+
+### 5차: 학습형 예측 연구
+관리자 `/admin/prediction`, 공개 `/prediction`에서 예측 연구 및 성적표를 이용합니다. 설정/배포/검증 기준: [RADAR_PREDICTION.md](docs/RADAR_PREDICTION.md). 실제 거래 주문은 수행하지 않습니다.

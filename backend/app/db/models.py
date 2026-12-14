@@ -1272,3 +1272,54 @@ class RadarResult(Base):
     exit_price: Mapped[float | None] = mapped_column(Float)
     cost_bps: Mapped[float] = mapped_column(Float)
     evaluated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class RadarLiveLatest(Base):
+    __tablename__ = 'radar_live_latest'
+    code: Mapped[str] = mapped_column(String(6), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(16), primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+
+
+class OutlookSnapshot(Base):
+    __tablename__ = 'outlook_snapshots'
+    target_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    phase: Mapped[str] = mapped_column(String(12), primary_key=True)
+    generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    price_date: Mapped[date] = mapped_column(Date, nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    datasets: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
+
+
+class OutlookDisclosure(Base):
+    __tablename__ = 'outlook_disclosures'
+    receipt: Mapped[str] = mapped_column(String(20), primary_key=True)
+    received_date: Mapped[date] = mapped_column(Date, nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+
+
+class OutlookNews(Base):
+    __tablename__ = 'outlook_news'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_by: Mapped[str] = mapped_column(String(100), nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+
+
+class PredictionObservation(Base):
+    __tablename__ = 'prediction_observations'
+    kind: Mapped[str] = mapped_column(String(24), primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    payload: Mapped[dict] = mapped_column(JSONB)
+
+
+class PredictionRun(Base):
+    __tablename__ = 'prediction_runs'
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    actor: Mapped[str] = mapped_column(String(100))
+    payload: Mapped[dict] = mapped_column(JSONB)

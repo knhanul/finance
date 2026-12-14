@@ -19,6 +19,7 @@ LICENSE_DATASETS: list[tuple[str, str, str, str]] = [
     ("dart", "disclosure_list", "OpenDART 공시검색", "https://opendart.fss.or.kr/"),
     ("dart", "document", "OpenDART 공시서류원본(사업보고서 추출 내용)", "https://opendart.fss.or.kr/"),
     ("dart", "financial_statements", "OpenDART 정기보고서 재무정보(주요계정·전체 재무제표)", "https://opendart.fss.or.kr/"),
+    ("manual_news", "metadata", "관리자 입력 뉴스 링크·자체 요약(출처별 이용권 확인)", ""),
     ("ecos", "statistics", "한국은행 ECOS 통계", "https://ecos.bok.or.kr/api/"),
 ]
 
@@ -90,6 +91,9 @@ def seed_reference_data(session: Session) -> dict[str, int]:
             session.add(DataProvider(code=code, name=cls.name, priority=DEFAULT_PRIORITY.get(code, 100),
                                      settings={"official_docs": cls.official_docs}))
             added["providers"] += 1
+    if session.get(DataProvider, "manual_news") is None:
+        session.add(DataProvider(code="manual_news", name="관리자 뉴스 입력", priority=100, settings={}))
+        added["providers"] += 1
     session.flush()
     for provider, dataset, desc, url in LICENSE_DATASETS:
         exists = session.scalar(select(DataLicense).where(

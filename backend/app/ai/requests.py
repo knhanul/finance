@@ -31,6 +31,8 @@ DATASET_TITLES = {
     DS_FLOWS: "한국투자증권 Open API 투자자별 매매동향",
     DS_DOCUMENT: "금융감독원 OpenDART 사업보고서",
     DS_FINANCIALS: "금융감독원 OpenDART 정기보고서 재무정보",
+    "dart/disclosure_list": "금융감독원 OpenDART 공시검색",
+    "manual_news/metadata": "관리자 등록 기사 링크·자체 요약",
 }
 
 
@@ -506,3 +508,27 @@ JOB_TYPE_LABELS = {
     "historical-analysis": "과거 유사 시장 해설",
     "weekly-story": "주간 금융 이야기",
 }
+
+
+def build_forward_outlook(session: Session, d: date, phase: str) -> Built:
+    from app.db.models import OutlookSnapshot
+    from app.services.outlook import filtered
+    from app.core.timeutil import now_kst
+    row=session.get(OutlookSnapshot,(d,phase))
+    if not row or row.target_date<now_kst().date():
+        raise LookupError('유효한 전망 스냅샷 없음')
+    payload,datasets=filtered(session,row,'ai_transfer')
+    if not payload: raise LookupError('전망 외부 AI 전달 권한 미확인')
+    excluded=[ds for ds in row.datasets if ds not in datasets]
+    req=_base('outlook-'+phase,row.price_date,datasets,excluded)
+    req['data_as_of']=row.generated_at.isoformat()
+    req['subject']={'target_trade_date':d.isoformat(),'phase':phase}
+    req['metrics']={**payload,'swing':payload['swing'][:12],'follow':payload['follow'][:10],'disclosures':payload.get('disclosures',[])[:20],'news':payload.get('news',[])[:12]}
+    req['disclosures']=req['metrics'].pop('disclosures')
+    req['disclosures_note']='공시 제목 및 접수일만 수집. 본문과 정정 여부 확인 전 방향 확정 금지.'
+    req['research_requests']=['독립적인 뉴스 검색 기능이 실제 제공되는 경우에만 원문을 확인하고 URL과 발표일을 남기세요. 검색할 수 없으면 미확인이라고 표시하세요.', '상승·횡보·하락 및 무효화 조건을 watch_points에 구분하세요. 가격·확률·수익률을 만들어내지 마세요.']
+    return Built(req,datasets,excluded)
+
+
+BUILDERS.update({'outlook-pre':lambda s,d:build_forward_outlook(s,d,'pre'), 'outlook-post':lambda s,d:build_forward_outlook(s,d,'post')})
+JOB_TYPE_LABELS.update({'outlook-pre':'장전 조건부 시장 전망','outlook-post':'다음 거래일 조건부 전망'})

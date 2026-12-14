@@ -1,0 +1,152 @@
+"""Opt-in live worker. Latest snapshots only; REST remains canonical for bars."""
+import json, os, logging, time as clock
+from datetime import time, timedelta
+from sqlalchemy import text, select
+from app.core.timeutil import now_kst
+from app.core.config import get_settings
+from app.db.session import _factory, get_engine
+from app.db.models import MarketCalendar, Stock, User, WatchlistItem, TelegramDelivery, DataLicense
+from app.services.provider_runtime import build_provider, provider_enabled
+from app.services.radar import permitted, universe, DS
+from app.services.radar_live_math import parse_frame, pressure
+from app.ai.licenses import license_status
+from app.services import telegram, personal
+from sqlalchemy.dialects.postgresql import insert
+
+log=logging.getLogger(__name__)
+
+def enabled(key): return os.getenv(key,'false').lower()=='true'
+
+def session_open(db, now):
+    c=db.get(MarketCalendar,(now.date(),'KRX'))
+    return bool(c and c.is_open and time(9)<=now.time()<time(15,30))
+
+def strict(db, scope): return license_status(db,[DS],scope).get(DS)=='allowed'
+
+def live_allowed(db):
+    return permitted(db) and provider_enabled(db,'kis')
+
+def save(db, code, kind, at, data):
+    db.execute(text('''INSERT INTO radar_live_latest(code,kind,at,payload) VALUES (:code,:kind,:at,CAST(:payload AS jsonb))
+    ON CONFLICT(code,kind) DO UPDATE SET at=excluded.at,payload=excluded.payload WHERE radar_live_latest.at<=excluded.at'''),dict(code=code,kind=kind,at=at,payload=json.dumps(data,allow_nan=False)))
+
+def rank_codes(provider):
+    res=provider.get('/uapi/domestic-stock/v1/quotations/volume-rank','FHPST01710000',{
+        'FID_COND_MRKT_DIV_CODE':'J','FID_COND_SCR_DIV_CODE':'20171','FID_INPUT_ISCD':'0000','FID_DIV_CLS_CODE':'1',
+        'FID_BLNG_CLS_CODE':'3','FID_TRGT_CLS_CODE':'111111111','FID_TRGT_EXLS_CLS_CODE':'0000000000',
+        'FID_INPUT_PRICE_1':'','FID_INPUT_PRICE_2':'','FID_VOL_CNT':'','FID_INPUT_DATE_1':''},use_cache=False)
+    return list(dict.fromkeys(str(r.get('mksc_shrn_iscd','')) for r in res.body.get('output',[]) if isinstance(r,dict) and len(str(r.get('mksc_shrn_iscd','')))==6 and str(r.get('mksc_shrn_iscd','')).isdigit()))
+
+def choose(db, now, ranked):
+    cap=max(1,min(20,int(os.getenv('RADAR_WS_MAX_CODES','10'))))
+    manual=[x.strip() for x in os.getenv('RADAR_CODES','').split(',') if x.strip()]
+    base=[s.short_code for s in universe(db,now)]
+    ordered=list(dict.fromkeys(manual+ranked+base))
+    valid=set(db.scalars(select(Stock.short_code).where(Stock.short_code.in_(ordered),Stock.status=='listed',Stock.security_type=='stock',Stock.is_suspended.is_not(True),Stock.is_administrative.is_not(True),Stock.market.in_(['KOSPI','KOSDAQ']))))
+    return [c for c in ordered if c in valid][:cap]
+
+def dashboard(db, now):
+    if not enabled('RADAR_WS_ENABLED') or not live_allowed(db) or not strict(db,'public_web') or not session_open(db,now): return []
+    rows=db.execute(text("SELECT code,kind,at,payload FROM radar_live_latest WHERE at>=:since AND at<=:now AND kind IN ('trade','quote')"),{'since':now-timedelta(seconds=30),'now':now}).all()
+    grouped={}
+    for code,kind,at,payload in rows: grouped.setdefault(code,{})[kind]=(at,payload)
+    result=[]
+    for code,g in grouped.items():
+        if 'trade' not in g or 'quote' not in g or abs((g['trade'][0]-g['quote'][0]).total_seconds())>10: continue
+        p=pressure(g['trade'][1],g['quote'][1])
+        if p: result.append({'code':code,'at':min(g['trade'][0],g['quote'][0]).isoformat(),'price':g['trade'][1]['price'],**p})
+    return sorted(result,key=lambda x:(not x['watch'],-x['strength'],x['code']))
+
+def alert(db, now):
+    if not enabled('RADAR_LIVE_TELEGRAM') or not strict(db,'third_party'): return
+    settings=get_settings()
+    if not telegram.configured(settings): return
+    rows=[r for r in dashboard(db,now) if r['watch']]
+    if not rows: return
+    # Claim before sending; at-most-once attempt per member per 15-minute bucket.
+    period=now.replace(minute=now.minute//15*15,second=0,microsecond=0).isoformat()
+    for user in db.scalars(select(User).where(User.telegram_chat_id.is_not(None))).all():
+        if not personal.settings_of(user)['telegram'].get('alerts'): continue
+        watched=set(db.scalars(select(WatchlistItem.ref).where(WatchlistItem.user_id==user.id,WatchlistItem.item_type=='stock')))
+        matches=[r for r in rows if r['code'] in watched]
+        if not matches: continue
+        claim=db.execute(insert(TelegramDelivery).values(user_id=user.id,kind='radar_live',period=period,status='pending').on_conflict_do_nothing().returning(TelegramDelivery.id)).scalar_one_or_none()
+        db.commit()
+        if claim is None: continue
+        status='failed'
+        try:
+            if live_allowed(db) and strict(db,'third_party') and strict(db,'public_web'):
+                tg=telegram.TelegramClient(settings)
+                try: tg.send_message(user.telegram_chat_id,'장중 관찰 신호 (매수 권유 아님)\n'+'\n'.join(f"{r['code']} 체결강도 {r['strength']:.1f}, 호가 불균형 {r['imbalance']:.2f}" for r in matches[:10]))
+                finally: tg._http.close()
+                status='sent'
+        except Exception as e: log.warning('radar alert failed: %s',type(e).__name__)
+        db.execute(text('UPDATE telegram_deliveries SET status=:status WHERE id=:id'),{'status':status,'id':claim}); db.commit()
+
+def run_session():
+    from websockets.sync.client import connect
+    sf=_factory(); now=now_kst()
+    with get_engine().connect() as lock, sf() as db:
+        if not live_allowed(db) or not session_open(db,now): return
+        if not lock.scalar(text('SELECT pg_try_advisory_lock(710017)')): return
+        # Hold the same connection for the session lock, separate transactions for snapshots.
+        try:
+            provider=build_provider('kis',get_settings(),sf,archive=False)
+            try:
+                ranked=[]
+                if enabled('RADAR_LIVE_DISCOVERY') and provider.environment=='real':
+                    try: ranked=rank_codes(provider)
+                    except Exception as e: log.warning('rank unavailable: %s',type(e).__name__)
+                codes=choose(db,now,ranked)
+                if not codes: return
+                if enabled('RADAR_LIVE_ESTIMATES') and provider.environment=='real':
+                    lic=db.scalar(select(DataLicense).where(DataLicense.provider_code=='kis',DataLicense.dataset=='investor_flows'))
+                    if lic and all(getattr(lic,k)=='allowed' for k in ('personal_use','processing','long_term_storage')):
+                        for code in codes[:5]:
+                            try:
+                                r=provider.get('/uapi/domestic-stock/v1/quotations/investor-trend-estimate','HHPTJ04160200',{'MKSC_SHRN_ISCD':code},use_cache=False)
+                                rows=r.body.get('output2')
+                                if isinstance(rows,list) and rows: save(db,code,'estimate',now_kst(),{'rows':rows})
+                            except Exception as e: log.warning('estimate unavailable: %s',type(e).__name__)
+                        db.commit()
+                key,secret=provider._credentials()
+                response=provider.client.post(provider.base_url+'/oauth2/Approval',json={'grant_type':'client_credentials','appkey':key,'secretkey':secret})
+                response.raise_for_status(); approval=response.json()['approval_key']
+                url='ws://ops.koreainvestment.com:'+('21000' if provider.environment=='real' else '31000')
+            finally: provider.client.close()
+            with connect(url,open_timeout=15,close_timeout=3,ping_interval=None,max_size=2**20) as ws:
+                for code in codes:
+                    for tr in ('H0STCNT0','H0STASP0'):
+                        ws.send(json.dumps({'header':{'approval_key':approval,'custtype':'P','tr_type':'1','content-type':'utf-8'},'body':{'input':{'tr_id':tr,'tr_key':code}}})); clock.sleep(.15)
+                pending={}; check=clock.monotonic(); flush=check; stop=check+300
+                while clock.monotonic()<stop:
+                    try: msg=ws.recv(timeout=1)
+                    except TimeoutError: msg=''
+                    if isinstance(msg,str) and msg.startswith('{'):
+                        sys=json.loads(msg)
+                        if sys.get('header',{}).get('tr_id')=='PINGPONG': ws.pong(msg.encode())
+                        elif (sys.get('body') or {}).get('rt_cd') not in (None,'0'): log.warning('KIS subscription rejected')
+                    elif isinstance(msg,str):
+                        for code,kind,at,payload in parse_frame(msg,now_kst()):
+                            if code in codes: pending[(code,kind)]=(at,payload)
+                    tick=clock.monotonic()
+                    if tick-check>=5:
+                        db.expire_all()
+                        if not live_allowed(db) or not session_open(db,now_kst()): return
+                        check=tick
+                    if tick-flush>=5:
+                        for (code,kind),(at,payload) in pending.items(): save(db,code,kind,at,payload)
+                        db.commit(); pending.clear(); flush=tick
+                        alert(db,now_kst())
+        finally:
+            db.rollback(); lock.execute(text('SELECT pg_advisory_unlock(710017)')); lock.commit()
+
+def main():
+    logging.basicConfig(level=logging.INFO)
+    while True:
+        if enabled('RADAR_WS_ENABLED'):
+            try: run_session()
+            except Exception as e: log.warning('live session ended: %s',type(e).__name__)
+        clock.sleep(60)
+
+if __name__=='__main__': main()

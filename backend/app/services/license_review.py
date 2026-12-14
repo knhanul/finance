@@ -30,6 +30,7 @@ FINANCIALS = "dart/financial_statements"
 COMPANY = "dart/company"
 DISCLOSURE = "dart/disclosure_list"
 TOSS_MINUTE = "toss/minute_bars"
+NEWS = "manual_news/metadata"
 
 SCOPES = {"public_web": "공개 웹사이트", "ai_transfer": "외부 AI 전달", "third_party": "제3자 서비스 전송(텔레그램)"}
 REVIEW_SCOPES = ("public_web", "ai_transfer", "third_party", "redistribution", "commercial", "long_term_storage")
@@ -45,6 +46,8 @@ def _f(key: str, label: str, area: str, scopes: list[str], *, routes: list[str] 
 W = ["public_web"]
 FEATURES: list[dict[str, Any]] = [
     _f("radar", "투자 레이더", "공개 화면", W, routes=["/radar"], required=[INDEX]),
+    _f("outlook", "장전·다음 거래일 전망", "공개 화면", W, routes=["/outlook"], required=[PRICES], optional=[DISCLOSURE, NEWS, DOCUMENT], note="전망에는 개인 이용·가공·장기 저장·공개 권한 모두 allowed 필요. 공시·뉴스는 개별 공개"),
+    _f("prediction", "예측 성적표", "공개 화면", W, routes=["/prediction"], optional=[INDEX, PRICES, DOCUMENT], note="데이터셋별 개인 이용·가공·장기 저장·공개 권한 모두 allowed 필요"),
     # ── 공개 화면 ──
     _f("home", "오늘의 금융(홈)", "공개 화면", W, routes=["/home"], required=[PRICES], optional=[INDEX, MACRO],
        note="오늘의 이야기는 이야기마다 저장된 데이터셋으로 다시 확인"),
@@ -84,6 +87,7 @@ FEATURES: list[dict[str, Any]] = [
     _f("telegram", "텔레그램 금융 브리핑", "회원", ["public_web", "third_party"], required=[PRICES],
        if_used=[INDEX, FLOWS], note="두 권한 모두 허용된 섹션만 전송"),
     # ── 외부 AI 전달 ──
+    _f("ai_outlook", "장전·장후 조건부 AI 전망", "외부 AI", ["ai_transfer"], required=[PRICES], optional=[DISCLOSURE, NEWS, DOCUMENT], note="조건부 권한은 사용하지 않음; 실제 전송 전 재검사"),
     _f("ai_radar", "장중 신호 전망 해설", "외부 AI", ["ai_transfer"], required=[INDEX]),
     _f("ai_market", "AI 시장 해설·오늘의 이야기", "외부 AI", ["ai_transfer"], required=[PRICES],
        optional=[INDEX, FLOWS, MACRO]),

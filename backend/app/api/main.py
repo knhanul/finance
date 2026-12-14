@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app import __version__
 from app.api.deps import get_db
-from app.api.routes import admin, admin_analysis, admin_content, admin_themes, ai_worker, auth, me, public, scheduler, radar
+from app.api.routes import admin, admin_analysis, admin_content, admin_themes, ai_worker, auth, me, public, scheduler, radar, prediction
 from app.core.config import get_settings
 from app.core.security import configure_logging
 
@@ -27,7 +27,7 @@ SECURITY_HEADERS = {
     "Referrer-Policy": "strict-origin-when-cross-origin",
     "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
 }
-NO_STORE_PREFIXES = ("/api/public/radar", "/api/me", "/api/admin", "/api/auth", "/api/ai-worker", "/api/scheduler")
+NO_STORE_PREFIXES = ("/api/public/prediction", "/api/public/radar", "/api/me", "/api/admin", "/api/auth", "/api/ai-worker", "/api/scheduler")
 
 
 def create_app() -> FastAPI:
@@ -70,6 +70,7 @@ def create_app() -> FastAPI:
     app.include_router(scheduler.router)
     app.include_router(public.router)
     app.include_router(radar.router)
+    app.include_router(prediction.router)
     app.include_router(me.router)
 
     def _ensure_reference() -> None:

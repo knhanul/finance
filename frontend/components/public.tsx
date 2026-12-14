@@ -6,6 +6,8 @@ import { num } from "@/lib/public";
 
 const NAV = [
   { href: "/", label: "투자 레이더" },
+  { href: "/outlook", label: "오늘의 전망" },
+  { href: "/prediction", label: "예측 성적표" },
   { href: "/past", label: "오늘의 금융 이야기" },
   { href: "/market", label: "시장의 흐름" },
   { href: "/leaders", label: "시장 주도주" },

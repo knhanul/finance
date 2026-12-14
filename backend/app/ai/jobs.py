@@ -169,6 +169,15 @@ def lease_next(session: Session, worker: str, job_types: list[str] | None = None
     job = session.scalar(q)
     if job is None:
         return None, "no_job"
+    if job.job_type in ("outlook-pre", "outlook-post"):
+        from app.services.outlook import allowed as outlook_allowed
+        from app.core.timeutil import now_kst
+        target = job.request_json.get("subject", {}).get("target_trade_date", "")
+        if target < now_kst().date().isoformat() or not all(outlook_allowed(session, ds, "ai_transfer") for ds in job.license_scope):
+            job.status, job.error, job.finished_at = "failed", "전망 만료 또는 AI 전달 권한 철회", now_utc()
+            _log(session, job, "failed", error=job.error)
+            session.commit()
+            return None, "outlook_expired_or_blocked"
     job.status, job.lease_owner = "leased", worker
     job.lease_expires_at = now_utc() + timedelta(seconds=cfg["lease_seconds"])
     job.attempts += 1
@@ -252,7 +261,7 @@ def submit_result(session: Session, job_id: int, worker: str, raw_text: str, *, 
             _log(session, job, "applied", **applied)
         else:
             story = _create_story(session, job, resp, validation)
-            if job.job_type != "radar-outlook" and validation["passed"] and cfg["auto_publish"] and not blocked(session, story.license_scope,
+            if job.job_type not in ("radar-outlook", "outlook-pre", "outlook-post") and validation["passed"] and cfg["auto_publish"] and not blocked(session, story.license_scope,
                                                                              "public_web"):
                 _set_status(session, story, "published", "system:auto_publish")
     session.commit()
@@ -347,6 +356,10 @@ def publish(session: Session, story: AiStory, actor: str, *, override_reason: st
         return story
     if story.status == "rejected":
         raise AiQueueError("반려된 콘텐츠는 발행할 수 없음")
+    if story.story_type in ("outlook-pre", "outlook-post"):
+        from app.services.outlook import allowed as outlook_allowed
+        if not story.validation_passed or not all(outlook_allowed(session,ds,"public_web") for ds in story.license_scope):
+            raise AiQueueError("전망은 검증 통과 및 모든 데이터 공개 권한 확인 후에만 발행 가능")
     blk = blocked(session, list(story.license_scope), "public_web")
     if blk:
         raise AiQueueError(str(LicenseBlockedError("public_web", blk)))

@@ -3,6 +3,8 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db
 from app.ai.licenses import blocked
 from app.services.radar import DS, dashboard, permitted
+from app.services.radar_live import dashboard as live_dashboard
+from app.core.timeutil import now_kst
 
 router=APIRouter(prefix='/api/public',tags=['radar'])
 
@@ -10,4 +12,9 @@ router=APIRouter(prefix='/api/public',tags=['radar'])
 def get_radar(db: Session=Depends(get_db)):
     if blocked(db,[DS],'public_web') or not permitted(db):
         return {'blocked':True,'message':'관리자에서 KIS 시세의 개인 이용·가공·장기 저장·웹 공개 권한을 확인해 주세요. 조건부 권한은 수집에 사용하지 않습니다.'}
-    return {'blocked':False,**dashboard(db)}
+    return {'blocked':False,**dashboard(db),'live':live_dashboard(db,now_kst())}
+
+@router.get('/outlook')
+def get_outlook(db: Session=Depends(get_db)):
+    from app.services.outlook import dashboard as outlook_dashboard
+    return outlook_dashboard(db,now_kst())

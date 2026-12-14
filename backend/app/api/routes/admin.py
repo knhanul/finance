@@ -510,3 +510,38 @@ def intraday_status(settings: Settings = Depends(get_settings)) -> dict:
     from app.services import intraday as intraday_svc
 
     return intraday_svc.get_intraday_status(settings)
+
+
+# 뉴스 메타데이터는 운영자가 직접 확인한 링크·자체 작성 요약만 저장한다.
+from datetime import datetime
+from urllib.parse import urlsplit
+
+class OutlookNewsInput(BaseModel):
+    title: str = Field(min_length=1,max_length=250)
+    url: str = Field(min_length=12,max_length=2000)
+    published_at: datetime
+    summary: str = Field(min_length=1,max_length=600)
+    code: str | None = Field(default=None,pattern=r'^[0-9A-Z]{6}$')
+    source_confirmed: bool = False
+
+@router.get('/outlook-news')
+def list_outlook_news(db: Session=Depends(get_db)):
+    from app.db.models import OutlookNews
+    from app.services.outlook import allowed,DS_NEWS
+    if not allowed(db,DS_NEWS): return []
+    return [{'id':r.id,**r.payload,'published_at':r.published_at,'observed_at':r.observed_at} for r in db.scalars(select(OutlookNews).order_by(OutlookNews.observed_at.desc()).limit(100))]
+
+@router.post('/outlook-news')
+def create_outlook_news(body: OutlookNewsInput,db: Session=Depends(get_db),actor: str=Depends(require_admin)):
+    from app.db.models import OutlookNews
+    from app.services.outlook import allowed,DS_NEWS
+    if not allowed(db,DS_NEWS): raise HTTPException(403,'뉴스 데이터 이용 권한 확인 필요')
+    try: u=urlsplit(body.url)
+    except ValueError: raise HTTPException(422,'유효한 HTTPS 기사 링크 필요')
+    if not body.source_confirmed or u.scheme!='https' or not u.hostname or u.username or u.password or any(c.isspace() or c=='\\' for c in body.url):
+        raise HTTPException(422,'출처 및 이용권 확인, 유효한 HTTPS 기사 링크 필요')
+    now=now_kst()
+    if body.published_at.tzinfo is None or body.published_at>now:
+        raise HTTPException(422,'시간대 포함 발표시각이 필요하며 미래 시각은 허용되지 않습니다')
+    r=OutlookNews(published_at=body.published_at,observed_at=now,created_by=actor,payload={'title':body.title,'url':body.url,'summary':body.summary,'code':body.code,'kind':'관리자 확인 뉴스','impact':'가설 — 사업 연관성·가격 선반영·반대 근거 확인'})
+    db.add(r);db.commit();return {'id':r.id}

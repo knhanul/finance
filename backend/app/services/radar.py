@@ -7,7 +7,8 @@ import os
 from sqlalchemy import select, text, func
 from sqlalchemy.dialects.postgresql import insert
 from app.core.timeutil import now_kst, KST
-from app.db.models import DataLicense, Stock, RadarBar, RadarSignal, RadarResult, Theme, ThemeStock, MarketCalendar
+from app.db.models import DataLicense, Stock, RadarBar, RadarSignal, RadarResult, Theme, ThemeStock, MarketCalendar, StockPriceDaily
+from app.services.radar_rotation import rotation
 from app.services.radar_math import detect, outcome, VERSION, HORIZONS
 from app.services.provider_runtime import build_provider, provider_enabled
 from app.core.config import get_settings
@@ -56,11 +57,18 @@ def scan_stock(db, stock, rows, now, requested_at=None):
         if last.hour*60+last.minute-4<=t.hour*60+t.minute<=last.hour*60+last.minute:
             groups.setdefault(t.date(),[]).append(b.volume)
     f=detect([as_bar(b) for b in bars],[sum(v) for v in groups.values() if len(v)==5])
-    if now.time()>=time(15,30) or f is None or f['score']<60:
+    if now.time()>=time(15,30) or f is None:
         return
+    from app.services.prediction import config
+    from app.services.prediction_math import weighted
+    cfg=config(db)
+    if cfg['version']!='radar-1.0':
+        f['score']=weighted(f['components'],cfg['weights'],f['relative_volume'])
+        f['execution_config']=cfg
+    if f['score']<cfg['threshold']: return
     # Record at actual detection time; evaluation enters at next complete minute, not historical close.
     at=now.replace(second=0,microsecond=0)
-    db.execute(insert(RadarSignal).values(stock_id=stock.id,at=at,created_at=now,version=VERSION,score=f['score'],features={**f,'bar_at':last.isoformat()}).on_conflict_do_nothing())
+    db.execute(insert(RadarSignal).values(stock_id=stock.id,at=at,created_at=now,version=cfg['version'],score=f['score'],features={**f,'bar_at':last.isoformat()}).on_conflict_do_nothing())
 
 
 def evaluate(db, now, cost=25.0):
@@ -77,24 +85,65 @@ def evaluate(db, now, cost=25.0):
             else:
                 a=db.get(RadarBar,(s.stock_id,entry_at)); b=db.get(RadarBar,(s.stock_id,end))
                 if a and b and a.volume>0 and b.volume>0:
-                    ep=a.open; xp=b.close; net=outcome(ep,xp,cost); status='evaluated'
+                    ep=a.open; xp=b.close; cfg=s.features.get('execution_config'); net=outcome(ep,xp,cost)
+                    if cfg:
+                        from app.services.prediction_math import net as execution_net
+                        net=execution_net(ep,xp,cfg['cost'],cfg['slip'])
+                    status='evaluated'
                 elif now<end+timedelta(minutes=35):
                     continue
-            db.execute(insert(RadarResult).values(signal_id=s.id,horizon=h,status=status,net_return=net,entry_price=ep,exit_price=xp,cost_bps=cost,evaluated_at=now).on_conflict_do_nothing())
+            db.execute(insert(RadarResult).values(signal_id=s.id,horizon=h,status=status,net_return=net,entry_price=ep,exit_price=xp,cost_bps=s.features.get('execution_config',{}).get('cost',cost),evaluated_at=now).on_conflict_do_nothing())
+
+
+def universe(db, now):
+    """Manual watchlist plus opt-in prior-session liquidity discovery; bounded REST universe."""
+    auto=os.getenv('RADAR_AUTO_DISCOVERY','false').lower()=='true'
+    limit=max(1,min(100,int(os.getenv('RADAR_MAX_CODES','30' if auto else '100'))))
+    manual=list(dict.fromkeys(x.strip() for x in os.getenv('RADAR_CODES','').split(',') if x.strip()))[:limit]
+    eligible=(Stock.status=='listed',Stock.security_type=='stock',Stock.is_suspended.is_not(True),Stock.is_administrative.is_not(True),Stock.market.in_(['KOSPI','KOSDAQ']))
+    stocks=list(db.scalars(select(Stock).where(*eligible,Stock.short_code.in_(manual)).order_by(Stock.id)))
+    if not auto or len(stocks)>=limit:
+        return stocks[:limit]
+    day=db.scalar(select(func.max(MarketCalendar.trade_date)).where(MarketCalendar.market=='KRX',MarketCalendar.is_open.is_(True),MarketCalendar.trade_date<now.date()))
+    if day is None: return stocks
+    ids=[x.id for x in stocks]
+    candidates=db.scalars(select(Stock).join(StockPriceDaily,StockPriceDaily.stock_id==Stock.id).where(*eligible,StockPriceDaily.trade_date==day,StockPriceDaily.provider_code=='kis',StockPriceDaily.adjusted.is_(True),StockPriceDaily.trading_value>0,Stock.id.not_in(ids)).order_by(StockPriceDaily.trading_value.desc(),Stock.id).limit(limit-len(stocks))).all()
+    return stocks+list(candidates)
+
+
+def rotation_dashboard(db, now):
+    stocks=universe(db,now); ids=[x.id for x in stocks]; codes={x.id:x.short_code for x in stocks}
+    # fixed common completed minute, allow collection lag, never compare asynchronous latest bars
+    anchor=now.replace(second=0,microsecond=0)-timedelta(minutes=3)
+    result={'anchor':anchor.isoformat(),'comparable_count':0,'leaders':[],'rotation':[],'universe_count':len(ids)}
+    if not time(9,15)<=anchor.time()<time(15,30): return result
+    calendar=db.get(MarketCalendar,(now.date(),'KRX'))
+    if not calendar or not calendar.is_open: return result
+    series={}
+    for b in db.scalars(select(RadarBar).where(RadarBar.stock_id.in_(ids),RadarBar.at>=anchor-timedelta(minutes=15),RadarBar.at<=anchor)):
+        series.setdefault(codes[b.stock_id],[]).append(as_bar(b))
+    memberships={}
+    for t,link in db.execute(select(Theme,ThemeStock).join(ThemeStock,Theme.id==ThemeStock.theme_id).where(Theme.status=='active',ThemeStock.status=='active',ThemeStock.relation_type.in_(['direct','indirect']),((ThemeStock.valid_until==None)|(ThemeStock.valid_until>=now.date())))):
+        if link.stock_id in codes: memberships.setdefault(t.name,set()).add(codes[link.stock_id])
+    result.update(rotation(series,memberships,anchor))
+    names={x.short_code:x.name for x in stocks}
+    for row in result['leaders']: row['name']=names[row['code']]
+    # Internal identifier map for point-in-time evaluation. Not returned publicly.
+    result['_stock_ids']={x.short_code:x.id for x in stocks}
+    return result
 
 
 def cycle():
     now=now_kst(); sf=_factory()
-    codes=[x.strip() for x in os.getenv('RADAR_CODES','').split(',') if x.strip()][:100]
     with sf() as db:
         if not permitted(db) or not provider_enabled(db,'kis'):
             return
         if not db.scalar(text('SELECT pg_try_advisory_xact_lock(710016)')):
             return
         calendar=db.get(MarketCalendar,(now.date(),'KRX'))
-        if codes and calendar and calendar.is_open and now.weekday()<5 and time(9)<=now.time()<time(15,35):
+        if calendar and calendar.is_open and now.weekday()<5 and time(9)<=now.time()<time(15,35):
             provider=build_provider('kis',get_settings(),sf,archive=False)
-            stocks=db.scalars(select(Stock).where(Stock.short_code.in_(codes),Stock.status=='listed',Stock.security_type=='stock',Stock.is_suspended.is_not(True),Stock.is_administrative.is_not(True))).all()
+            stocks=universe(db,now)
             try:
                 for stock in stocks:
                     try:
@@ -106,13 +155,19 @@ def cycle():
                         log.warning('radar collection failed %s: %s',stock.short_code,type(e).__name__)
             finally:
                 provider.client.close()
+        from app.services.prediction import record_rotation
+        current=now_kst()
+        if time(9,18)<=current.time()<time(15,30):
+            record_rotation(db,current,rotation_dashboard(db,current))
         evaluate(db,now_kst(),float(os.getenv('RADAR_COST_BPS','25')))
         db.commit()
 
 
 def dashboard(db):
+    from app.services.prediction import config
+    version=config(db)['version']
     now=now_kst(); since=now-timedelta(minutes=10)
-    rows=db.execute(select(RadarSignal,Stock).join(Stock,Stock.id==RadarSignal.stock_id).where(RadarSignal.at>=since).order_by(RadarSignal.score.desc(),RadarSignal.at.desc()).limit(1000)).all()
+    rows=db.execute(select(RadarSignal,Stock).join(Stock,Stock.id==RadarSignal.stock_id).where(RadarSignal.at>=since,RadarSignal.version==version).order_by(RadarSignal.score.desc(),RadarSignal.at.desc()).limit(1000)).all()
     items=[]; seen=set()
     for s,stock in rows:
         if stock.id in seen: continue
@@ -124,8 +179,10 @@ def dashboard(db):
         themes.setdefault(t.name,set()).add(link.stock_id)
     stats=[]
     for h in HORIZONS:
-        values=db.execute(select(RadarResult.status,RadarResult.net_return).join(RadarSignal).where(RadarResult.horizon==h,RadarSignal.version==VERSION,RadarSignal.at>=now-timedelta(days=30))).all()
+        values=db.execute(select(RadarResult.status,RadarResult.net_return).join(RadarSignal).where(RadarResult.horizon==h,RadarSignal.version==version,RadarSignal.at>=now-timedelta(days=30))).all()
         nets=[n for st,n in values if st=='evaluated' and n is not None]
         stats.append({'horizon':h,'evaluated':len(nets),'excluded':len(values)-len(nets),'win_rate':round(100*sum(n>0 for n in nets)/len(nets),2) if nets else None,'mean_return':round(mean(nets),4) if nets else None})
+    discovery=rotation_dashboard(db,now); discovery.pop('_stock_ids',None)
+    for r in discovery['rotation']: r.pop('observed_codes',None)
     latest=db.scalar(select(func.max(RadarBar.collected_at)))
-    return {'as_of':now.isoformat(),'last_collection':latest.isoformat() if latest else None,'version':VERSION,'items':items[:30],'themes':[{'name':k,'count':len(v)} for k,v in sorted(themes.items(),key=lambda kv:-len(kv[1]))][:15],'stats':stats,'configured_count':min(100,len(set(x.strip() for x in os.getenv('RADAR_CODES','').split(',') if x.strip())))}
+    return {'as_of':now.isoformat(),'last_collection':latest.isoformat() if latest else None,'version':version,'items':items[:30],'themes':[{'name':k,'count':len(v)} for k,v in sorted(themes.items(),key=lambda kv:-len(kv[1]))][:15],'stats':stats,'configured_count':len(universe(db,now)), 'discovery':discovery}

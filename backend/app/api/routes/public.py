@@ -56,13 +56,21 @@ def _story_public(s: AiStory, *, full: bool = False) -> dict[str, Any]:
     return d
 
 
+def _story_visible(db, story):
+    if blocked(db,list(story.license_scope),"public_web"): return False
+    if story.story_type in ("outlook-pre","outlook-post"):
+        from app.services.outlook import allowed as outlook_allowed
+        return story.validation_passed and all(outlook_allowed(db,ds,"public_web") for ds in story.license_scope)
+    return True
+
+
 def _visible_stories(db: Session, story_type: str | None, limit: int) -> list[AiStory]:
     q = select(AiStory).where(AiStory.status == "published").order_by(AiStory.published_at.desc())
     if story_type:
         q = q.where(AiStory.story_type == story_type)
     out = []
     for s in db.scalars(q.limit(limit * 3)):
-        if not blocked(db, list(s.license_scope), "public_web"):
+        if _story_visible(db,s):
             out.append(s)
         if len(out) >= limit:
             break
@@ -123,7 +131,7 @@ def stories(story_type: str | None = None, limit: int = Query(20, le=100), db: S
 @router.get("/stories/{story_id}")
 def story(story_id: int, db: Session = Depends(get_db)) -> dict:
     s = db.get(AiStory, story_id)
-    if s is None or s.status != "published" or blocked(db, list(s.license_scope), "public_web"):
+    if s is None or s.status != "published" or not _story_visible(db,s):
         raise HTTPException(404, "공개된 이야기가 아닙니다")
     return _story_public(s, full=True)
 

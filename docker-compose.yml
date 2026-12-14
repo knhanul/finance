@@ -59,6 +59,30 @@ services:
     depends_on:
       migrate: { condition: service_completed_successfully }
 
+  radar-live:
+    build: ./backend
+    env_file: .env
+    restart: unless-stopped
+    command: ["python", "-m", "app.services.radar_live"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  outlook:
+    build: ./backend
+    env_file: .env
+    restart: unless-stopped
+    command: ["python", "-m", "app.outlook_worker"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  prediction:
+    build: ./backend
+    env_file: .env
+    restart: unless-stopped
+    command: ["python", "-m", "app.prediction_worker"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
   # 매일 pg_dump(-Fc) + sha256 + 목록 검증, 주 1회 임시 DB 복원 테스트.
   # NAS 전송은 worker 의 backup.nas_upload 작업이 담당한다(읽기 전용 마운트).
   backup:
