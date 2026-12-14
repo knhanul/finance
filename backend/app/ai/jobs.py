@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.ai.licenses import LicenseBlockedError, blocked
 from app.ai.prompts import COMMON, active_prompt
 from app.ai.requests import BUILDERS, SCHEMA_VERSION
-from app.ai.validate import validate_response
+from app.ai.validate import validate_response, with_disclaimer
 from app.core.timeutil import now_utc
 from app.db.models import (
     AiJob,
@@ -316,8 +316,10 @@ BODY_FIELDS = ("confirmed_facts", "interpretations", "possible_causes", "uncerta
 
 def _create_story(session: Session, job: AiJob, resp: AiResponse, validation: dict[str, Any]) -> AiStory:
     p = resp.parsed_json or {}
+    others = json.dumps({k: p.get(k) for k in ("title", "subtitle", "summary", *BODY_FIELDS)}, ensure_ascii=False)
     story = AiStory(job_id=job.id, response_id=resp.id, story_type=job.job_type, title=p.get("title") or "(제목 없음)",
-                    subtitle=p.get("subtitle"), summary=p.get("summary"), story=p.get("story"),
+                    subtitle=p.get("subtitle"), summary=p.get("summary"),
+                    story=with_disclaimer(p.get("story"), others=others),
                     body={k: p.get(k) or [] for k in BODY_FIELDS}, data_as_of=job.data_as_of,
                     confidence=p.get("confidence"), status="draft" if validation["passed"] else "held",
                     validation_passed=validation["passed"], license_scope=list(job.license_scope))
@@ -393,6 +395,9 @@ def edit_story(session: Session, story: AiStory, changes: dict[str, Any], actor:
         if k not in editable:
             raise ValueError(f"수정할 수 없는 항목: {k}")
         setattr(story, k, v)
+    others = json.dumps({"title": story.title, "subtitle": story.subtitle, "summary": story.summary, **story.body},
+                        ensure_ascii=False)
+    story.story = with_disclaimer(story.story, others=others)
     job = session.get(AiJob, story.job_id) if story.job_id else None
     validation = None
     if job is not None:

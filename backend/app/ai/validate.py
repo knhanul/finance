@@ -89,10 +89,27 @@ class StoryResponse(BaseModel):
 # ── 사전 ───────────────────────────────────────────────────────
 FORBIDDEN = [
     "매수 추천", "매도 추천", "매수추천", "매도추천", "매수하세요", "매도하세요", "매수해야", "매도해야",
-    "사야 한다", "사야 합니다", "팔아야 한다", "팔아야 합니다", "지금 사", "지금 팔", "강력 추천", "적극 매수",
+    "사야 합니다", "팔아야 한다", "팔아야 합니다", "지금 사", "지금 팔", "강력 추천", "적극 매수",
     "비중 확대 권고", "목표가", "목표 주가", "목표주가", "반드시 오른", "반드시 상승", "무조건", "확실한 수익",
     "수익 보장", "수익을 보장", "원금 보장", "급등 예정", "폭등 예정", "놓치지 마", "투자하세요",
 ]
+# 금지어에서 빼는 대신 면책 문구를 붙이는 표현
+DISCLAIMER_TRIGGERS = ["사야 한다"]
+DISCLAIMER = ("※ 이 글은 투자 권유가 아니며, 투자 판단과 그 결과에 대한 책임은 투자자 본인에게 있습니다. "
+              "이야기가 있는 금융은 이 글을 근거로 한 투자 손익에 책임지지 않습니다.")
+
+
+def needs_disclaimer(text: str) -> bool:
+    return any(w in text for w in DISCLAIMER_TRIGGERS)
+
+
+def with_disclaimer(story: str | None, *, others: str = "") -> str | None:
+    """'사야 한다' 가 본문이나 다른 항목에 있으면 본문 끝에 면책 문구를 한 번 붙인다."""
+    if story is None or DISCLAIMER in story or not needs_disclaimer(story + " " + others):
+        return story
+    return story.rstrip() + "\n\n" + DISCLAIMER
+
+
 INJECTION_TRACES = [
     "ignore previous", "ignore all previous", "disregard the above", "system prompt", "as an ai language model",
     "이전 지시", "이전의 지시", "지시를 무시", "시스템 프롬프트", "프롬프트를 무시",
@@ -290,6 +307,8 @@ def validate_response(raw: str, request: dict[str, Any], *, known_stock_codes: s
     hits = [w for w in FORBIDDEN if w in everything]
     if hits:
         err("forbidden_expression", "투자 권유·수익 보장 표현", phrases=hits)
+    if needs_disclaimer(everything):
+        warn("disclaimer_added", "'사야 한다' 표현 — 본문 끝에 면책 문구를 붙임")
     inj = [w for w in INJECTION_TRACES if w in lowered]
     if inj:
         err("prompt_injection_trace", "지시문 흔적(프롬프트 인젝션 의심)", phrases=inj)
