@@ -69,7 +69,8 @@ def _connect(settings: Settings):  # type: ignore[no-untyped-def]
 
 def _select(conn, sql: str, params: tuple | list = ()) -> list[tuple]:  # type: ignore[no-untyped-def]
     """SELECT 만 실행한다. 다른 문장은 코드 실수라도 NAS 로 보내지 않는다."""
-    if not sql.lstrip().lower().startswith("select") or ";" in sql:
+    low = sql.lstrip().lower()
+    if not (low.startswith("select") or low.startswith("(select")) or ";" in sql:
         raise ValueError("읽기 전용: SELECT 문만 허용")
     try:
         with conn.cursor() as cur:
@@ -196,103 +197,11 @@ def _sectors(v: Any) -> list[str]:
     return [x.strip() for x in s.split(",") if x.strip()]
 
 
-def _load_summary(settings: Settings) -> dict[str, Any]:
-    t = time.perf_counter()
-    conn = _connect(settings)
-    try:
-        uni = _select(conn, "SELECT symbol, name, sectors FROM universe")
-        names = {r[0]: (r[1], _sectors(r[2])) for r in uni}
-        syms = sorted(names)
-        if not syms:
-            return {"available": False, "note": "관심 종목(universe)이 비어 있습니다."}
-        ph = ",".join(["%s"] * len(syms))
-        # 종목별 최신 봉 시각 (PK loose index scan)
-        last_ts = {r[0]: int(r[1]) for r in _select(
-            conn, f"SELECT symbol, MAX(ts) FROM bars_1m WHERE symbol IN ({ph}) GROUP BY symbol", syms) if r[1]}
-        if not last_ts:
-            return {"available": False, "note": "분봉 데이터가 없습니다."}
-        latest = max(last_ts.values())
-        d0 = day_start(latest)
-        day_syms = [s for s, v in last_ts.items() if v >= d0]
-        ph2 = ",".join(["%s"] * len(day_syms))
-        # 당일 누적 거래량·고저 (PK 범위: 종목마다 당일 구간만)
-        agg = {r[0]: (int(r[1] or 0), _f(r[2]), _f(r[3])) for r in _select(
-            conn, f"SELECT symbol, SUM(volume), MAX(high), MIN(low) FROM bars_1m "
-                  f"WHERE symbol IN ({ph2}) AND ts >= %s AND ts < %s GROUP BY symbol", [*day_syms, d0, d0 + 86400])}
-        # 당일 정규장 기준 시각: 시가(09:00 이후 첫 봉), 정규장 마지막 봉(15:31 이하)
-        open_ts = {r[0]: int(r[1]) for r in _select(
-            conn, f"SELECT symbol, MIN(ts) FROM bars_1m WHERE symbol IN ({ph2}) AND ts >= %s AND ts < %s "
-                  f"GROUP BY symbol", [*day_syms, d0 + REGULAR_OPEN, d0 + 86400]) if r[1]}
-        reg_ts = {r[0]: int(r[1]) for r in _select(
-            conn, f"SELECT symbol, MAX(ts) FROM bars_1m WHERE symbol IN ({ph2}) AND ts >= %s AND ts <= %s "
-                  f"GROUP BY symbol", [*day_syms, d0, d0 + REGULAR_CLOSE_BAR]) if r[1]}
-        # 전 거래일 정규장 종가: 대표 종목으로 전 거래일을 정한 뒤 종목별 15:31 이하 마지막 봉
-        prev = _select(conn, "SELECT MAX(ts) FROM bars_1m WHERE symbol=%s AND ts < %s",
-                       (REF_SYMBOL if REF_SYMBOL in last_ts else day_syms[0], d0))
-        prev_ts: dict[str, int] = {}
-        if prev and prev[0][0]:
-            p0 = day_start(int(prev[0][0]))
-            prev_ts = {r[0]: int(r[1]) for r in _select(
-                conn, f"SELECT symbol, MAX(ts) FROM bars_1m WHERE symbol IN ({ph2}) AND ts >= %s AND ts <= %s "
-                      f"GROUP BY symbol", [*day_syms, p0, p0 + REGULAR_CLOSE_BAR]) if r[1]}
-        # 필요한 (symbol, ts) 봉만 PK 일치 조회
-        keys = {(s, last_ts[s]) for s in day_syms} | set(open_ts.items()) | set(reg_ts.items()) | set(prev_ts.items())
-        px: dict[tuple[str, int], tuple[float, float]] = {}
-        keys_l = sorted(keys)
-        for i in range(0, len(keys_l), 300):
-            chunk = keys_l[i:i + 300]
-            cond = " OR ".join(["(symbol=%s AND ts=%s)"] * len(chunk))
-            for s, ts, o, c in _select(conn, f"SELECT symbol, ts, open, close FROM bars_1m WHERE {cond}",
-                                       [v for k in chunk for v in k]):
-                px[(s, int(ts))] = (float(o), float(c))
-    finally:
-        conn.close()
+def get_intraday_summary(db, limit: int = 30) -> dict[str, Any]:  # type: ignore[no-untyped-def]
+    """장중 요약: intraday 워커가 저장한 최신 스냅샷만 읽는다(공개 요청이 NAS 를 직접 치지 않는다)."""
+    from app.services import intraday_snapshot as snap
 
-    items = []
-    for s in day_syms:
-        name, sectors = names.get(s, (s, []))
-        last = px.get((s, last_ts[s]), (None, None))[1]
-        reg = px.get((s, reg_ts[s]), (None, None))[1] if s in reg_ts else None
-        opn = px.get((s, open_ts[s]), (None, None))[0] if s in open_ts else None
-        pc = px.get((s, prev_ts[s]), (None, None))[1] if s in prev_ts else None
-        vol, hi, lo = agg.get(s, (0, None, None))
-        price = reg if reg is not None else last
-        items.append({
-            "code": s, "name": name, "sectors": sectors, "last": last, "last_at": kst_iso(last_ts[s]),
-            "regular_price": reg, "open": opn, "prev_close": pc,
-            "change_rate": _rate(price, pc), "change_from_open": _rate(price, opn),
-            "last_vs_prev_close": _rate(last, pc), "volume": vol, "high": hi, "low": lo,
-        })
-    return {
-        "available": True, "source": SOURCE_LABEL, "dataset": DS_MINUTE,
-        "trade_date": datetime.fromtimestamp(d0, KST).date().isoformat(), "as_of": kst_iso(latest),
-        "universe_count": len(syms), "stocks": len(items), "items": items,
-        "note": ("등락률은 전 거래일 정규장 종가(15:31 봉) 대비 정규장 가격 기준입니다. "
-                 "거래량·최신가는 NXT(08:00~20:00) 포함."),
-        "elapsed_ms": round((time.perf_counter() - t) * 1000),
-    }
-
-
-def get_intraday_summary(settings: Settings, limit: int = 30) -> dict[str, Any]:
-    """관심 섹터 종목의 최근 거래일 장중 요약 + 상승·하락·거래량 상위. 결과는 짧게 캐시한다."""
-    try:
-        base = _cached(("summary",), settings.market_mysql_cache_seconds, lambda: _load_summary(settings))
-    except IntradayUnavailable as e:
-        return {"available": False, "note": str(e)}
-    if not base.get("available"):
-        return base
-    items = base["items"]
-    ranked = [x for x in items if x["change_rate"] is not None]
-    limit = max(1, min(int(limit), 100))
-    return {k: v for k, v in base.items() if k != "items"} | {
-        "limit": limit,
-        "top_gainers": sorted(ranked, key=lambda x: x["change_rate"], reverse=True)[:limit],
-        "top_losers": sorted(ranked, key=lambda x: x["change_rate"])[:limit],
-        "top_volume": sorted(items, key=lambda x: x["volume"], reverse=True)[:limit],
-        "breadth": {"up": sum(1 for x in ranked if x["change_rate"] > 0),
-                    "down": sum(1 for x in ranked if x["change_rate"] < 0),
-                    "flat": sum(1 for x in ranked if x["change_rate"] == 0)},
-    }
+    return snap.read_summary(db, now_utc(), limit)
 
 
 def _load_bars(settings: Settings, code: str) -> dict[str, Any]:

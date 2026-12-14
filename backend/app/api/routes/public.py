@@ -550,13 +550,11 @@ def report_public(report_id: int, db: Session = Depends(get_db)) -> dict:
 
 # ── 장중 분봉(토스, NAS 읽기 전용) ─────────────────────────────────
 @router.get("/intraday/summary")
-def intraday_summary(limit: int = Query(30, ge=1, le=100), db: Session = Depends(get_db),
-                     settings: Settings = Depends(get_settings)) -> dict:
+def intraday_summary(limit: int = Query(30, ge=1, le=100), db: Session = Depends(get_db)) -> dict:
     ds = [intraday_svc.DS_MINUTE]
     if blocked(db, ds, "public_web"):
         return _blocked(ds)
-    db.close()  # NAS 조회 동안 PostgreSQL 연결을 잡고 있지 않는다
-    out = intraday_svc.get_intraday_summary(settings, limit=limit)
+    out = intraday_svc.get_intraday_summary(db, limit=limit)  # 저장된 스냅샷만 읽는다(NAS 직접 조회 없음)
     out.pop("elapsed_ms", None)
     return {"blocked": False} | out
 

@@ -506,10 +506,18 @@ def history_reprocess(body: ReprocessIn, db: Session = Depends(get_db), user: st
 
 # ── 장중 분봉(토스, NAS 읽기 전용) 연결 상태 ───────────────────────────
 @router.get("/intraday/status")
-def intraday_status(settings: Settings = Depends(get_settings)) -> dict:
+def intraday_status(settings: Settings = Depends(get_settings), db: Session = Depends(get_db)) -> dict:
+    from app.db.models import IntradaySnapshot
     from app.services import intraday as intraday_svc
 
-    return intraday_svc.get_intraday_status(settings)
+    out = intraday_svc.get_intraday_status(settings)
+    snap = db.execute(select(IntradaySnapshot.trade_date, IntradaySnapshot.as_of, IntradaySnapshot.computed_at,
+                             IntradaySnapshot.elapsed_ms, IntradaySnapshot.last_error)
+                      .where(IntradaySnapshot.id == 1)).first()
+    out["snapshot"] = None if snap is None else {
+        "trade_date": snap[0].isoformat(), "as_of": snap[1], "computed_at": snap[2], "elapsed_ms": snap[3],
+        "last_error": snap[4]}
+    return out
 
 
 # 뉴스 메타데이터는 운영자가 직접 확인한 링크·자체 작성 요약만 저장한다.

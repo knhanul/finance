@@ -1323,3 +1323,17 @@ class PredictionRun(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     actor: Mapped[str] = mapped_column(String(100))
     payload: Mapped[dict] = mapped_column(JSONB)
+
+
+class IntradaySnapshot(Base):
+    """장중 시장 요약 최신 스냅샷(1행). intraday 워커가 NAS 에서 계산해 저장하고 공개 API 는 이 행만 읽는다."""
+    __tablename__ = 'intraday_snapshots'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    trade_date: Mapped[date] = mapped_column(Date)
+    as_of: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    elapsed_ms: Mapped[int] = mapped_column(Integer)
+    payload: Mapped[dict] = mapped_column(JSONB)
+    state: Mapped[dict] = mapped_column(JSONB)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    error_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

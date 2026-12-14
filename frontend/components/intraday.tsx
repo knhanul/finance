@@ -18,6 +18,7 @@ type SummaryResp = Blocked | Unavailable | {
   blocked: false; available: true; source: string; trade_date: string; as_of: string; universe_count: number; stocks: number;
   note: string; top_gainers: IntradayItem[]; top_losers: IntradayItem[]; top_volume: IntradayItem[];
   breadth: { up: number; down: number; flat: number };
+  computed_at?: string; age_seconds?: number; stale?: boolean;
 };
 type Bar = { ts: number; time: string; open: number; high: number; low: number; close: number; volume: number };
 type BarsResp = Blocked | (Unavailable & { code?: string }) | {
@@ -58,13 +59,13 @@ export function IntradayMarketSection() {
   }, []);
   return (
     <section className="mt-12">
-      <H2 aside={d && !d.blocked && d.available ? `${d.trade_date} ${hm(d.as_of)} 기준 · 토스증권 1분봉` : "토스증권 1분봉"}>장중 시장·수급 변화 (토스 분봉)</H2>
+      <H2 aside={d && !d.blocked && d.available ? `${d.trade_date} ${hm(d.as_of)} 기준 · ${d.computed_at ? `${hm(d.computed_at)} 집계${d.stale ? " (갱신 지연)" : ""} · ` : ""}토스증권 1분봉` : "토스증권 1분봉"}>장중 시장·수급 변화 (토스 분봉)</H2>
       {err ? <Empty>장중 분봉을 불러오지 못했습니다.</Empty> : !d ? <Empty>불러오는 중…</Empty> : d.blocked ? (
         <BlockedNote message={d.message} datasets={d.datasets} />
       ) : !d.available ? <Empty>{d.note ?? "장중 분봉 데이터가 없습니다."}</Empty> : (
         <>
           <p className="mb-4 text-sm">
-            관심 섹터(반도체·석유화학) {d.stocks}종목 중 상승 <span className="text-up">{d.breadth.up}</span> · 하락 <span className="text-down">{d.breadth.down}</span> · 보합 {d.breadth.flat}
+            수집 종목 {d.stocks}종목 중 상승 <span className="text-up">{d.breadth.up}</span> · 하락 <span className="text-down">{d.breadth.down}</span> · 보합 {d.breadth.flat}
           </p>
           <div className="grid gap-8 md:grid-cols-3 [&>*]:min-w-0">
             <Rows title="상승률 상위" rows={d.top_gainers} metric="change" />

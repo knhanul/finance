@@ -59,6 +59,27 @@ class FakeConn:
         if s.startswith("SELECT name FROM universe"):
             return [(n,) for c, n, _ in self.universe if c == p[0]]
         b = self.bars
+        if s.startswith("(SELECT symbol, ts, "):
+            members = s.split(" UNION ALL ")
+            asc, col, incl = "ORDER BY ts ASC" in members[0], "open" if ", open FROM" in members[0] else "close", "ts<=%s" in members[0]
+            out = []
+            for i in range(len(members)):
+                sym, lo_, hi_ = p[3 * i:3 * i + 3]
+                xs = [(ts, o if col == "open" else c) for sy, ts, o, h, lo, c, v in b
+                      if sy == sym and ts >= lo_ and (ts <= hi_ if incl else ts < hi_)]
+                if xs:
+                    x = min(xs) if asc else max(xs)
+                    out.append((sym, x[0], x[1]))
+            return out
+        if s.startswith("SELECT symbol, high, low, volume FROM bars_1d"):
+            n = s.count("%s") - 2
+            syms, lo_, hi_ = p[:n], p[n], p[n + 1]
+            out = []
+            for sym in syms:
+                xs = [(h, lo, v) for sy, ts, o, h, lo, c, v in b if sy == sym and lo_ <= ts < hi_]
+                if xs:
+                    out.append((sym, max(x[0] for x in xs), min(x[1] for x in xs), sum(x[2] for x in xs)))
+            return out
         if "GROUP BY symbol" in s:
             n = s.count("%s") - (0 if "ts" not in s.split("WHERE")[1] else 2)
             syms, rest = p[:n], p[n:]
@@ -140,7 +161,7 @@ def test_aggregate_bars_5min():
 
 def test_select_only_guard():
     conn = FakeConn([], [])
-    for bad in ("DELETE FROM bars_1m", "UPDATE universe SET name='x'", "SELECT 1; DROP TABLE x", "INSERT INTO x"):
+    for bad in ("DELETE FROM bars_1m", "(DELETE FROM bars_1m)", "UPDATE universe SET name='x'", "SELECT 1; DROP TABLE x", "INSERT INTO x"):
         with pytest.raises(ValueError):
             it._select(conn, bad)
     assert conn.executed == []
@@ -148,7 +169,6 @@ def test_select_only_guard():
 
 def test_unconfigured_is_graceful():
     s = make_settings()
-    assert it.get_intraday_summary(s)["available"] is False
     assert it.get_stock_intraday_bars(s, "005930")["available"] is False
     st = it.get_intraday_status(s)
     assert st["configured"] is False and st["connected"] is False and st["error"]
@@ -161,25 +181,42 @@ def test_connection_failure_is_graceful(monkeypatch):
         raise it.IntradayUnavailable("분봉 저장소 연결 실패(OperationalError)")
 
     monkeypatch.setattr(it, "_connect", boom)
-    out = it.get_intraday_summary(_settings())
-    assert out == {"available": False, "note": "분봉 저장소 연결 실패(OperationalError)"}
+    from app.services import intraday_snapshot as snap
+
+    with pytest.raises(snap.SnapshotError, match="연결 실패"):
+        snap.compute_snapshot(_settings())
+    assert it.get_stock_intraday_bars(_settings(), "005930") == {
+        "available": False, "code": "005930", "note": "분봉 저장소 연결 실패(OperationalError)"}
 
 
 def test_summary(fake):
-    s = _settings()
-    out = it.get_intraday_summary(s, limit=5)
+    from app.services import intraday_snapshot as snap
+
+    res = snap.compute_snapshot(_settings(), now_ts=_ts(KST0, 16, 0))
+    out = res["payload"]
     assert out["available"] and out["trade_date"] == "2025-12-11" and out["stocks"] == 2
     g = out["top_gainers"][0]
     assert g["code"] == "005930" and g["prev_close"] == 100.0 and g["change_rate"] == 2.0  # NXT 105 가 아닌 15:31 종가
     assert g["open"] == 100.5 and g["volume"] == 1000 and g["last_at"].endswith("09:03+09:00")
     assert out["top_losers"][0]["code"] == "000660" and out["top_losers"][0]["change_rate"] == -2.5
     assert out["breadth"] == {"up": 1, "down": 1, "flat": 0}
-    # 모든 문장은 읽기 전용 설정 또는 SELECT, 연결은 닫힘
-    assert all(q.startswith(("SET SESSION", "SELECT")) for c in fake for q in c.executed)
+    assert res["as_of_ts"] == _ts(KST0, 9, 3)
+    # 모든 문장은 읽기 전용 설정 또는 SELECT(UNION 조회 포함), 연결은 모두 닫힘
+    assert all(q.lstrip().lower().startswith(("set session", "select", "(select")) for c in fake for q in c.executed)
     assert all(c.closed for c in fake)
-    # 캐시: 두 번째 호출은 NAS 에 다시 가지 않는다
-    it.get_intraday_summary(s, limit=3)
-    assert len(fake) == 1
+    # 같은 거래일 state 재사용: 전 거래일 종가·시가 조회는 다시 하지 않는다
+    n_before = sum(len(c.executed) for c in fake)
+    res2 = snap.compute_snapshot(_settings(), res["state"], now_ts=_ts(KST0, 16, 1))
+    new = [q for c in fake for q in c.executed][n_before:]
+    assert res2["payload"]["top_gainers"][0]["change_rate"] == 2.0
+    assert not any("ORDER BY ts ASC" in q or ("ts<=%s" in q and "(SELECT" in q) for q in new)
+
+
+def test_summary_before_open_waits_for_regular_open(fake):
+    from app.services import intraday_snapshot as snap
+
+    out = snap.compute_snapshot(_settings(), now_ts=_ts(KST0, 9, 2))["payload"]
+    assert out["top_gainers"][0]["open"] is None and out["top_gainers"][0]["change_rate"] is not None
 
 
 def test_stock_bars(fake):
@@ -227,7 +264,18 @@ def test_license_seeded_and_api_gate(sf, tmp_path, fake, monkeypatch):
     assert fake == []  # 차단 상태에서는 NAS 에 접속하지 않는다
     _lic(sf, "public_web", "allowed", "toss/minute_bars")
     r = c.get("/api/public/intraday/summary?limit=1").json()
+    assert r["blocked"] is False and r["available"] is False and "계산" in r["note"]  # 스냅샷 전
+    assert fake == []  # 공개 요청은 NAS 에 접속하지 않는다
+    from app.core.timeutil import now_kst
+    from app.services import intraday_snapshot as snap
+
+    with sf() as s:
+        snap.save_snapshot(s, snap.compute_snapshot(settings, now_ts=_ts(KST0, 16, 0)), now_kst())
+    n_conn = len(fake)
+    r = c.get("/api/public/intraday/summary?limit=1").json()
     assert r["blocked"] is False and r["available"] and len(r["top_gainers"]) == 1
+    assert r["stale"] is False and "computed_at" in r and r["as_of"].endswith("09:03+09:00")
+    assert len(fake) == n_conn
     r = c.get("/api/public/intraday/bars/005930?interval=5").json()
     assert r["blocked"] is False and r["bars"][0]["volume"] == 1000
     assert c.get("/api/public/intraday/bars/005930?interval=7").status_code == 422
@@ -236,6 +284,7 @@ def test_license_seeded_and_api_gate(sf, tmp_path, fake, monkeypatch):
     st = c.get("/api/admin/intraday/status", headers=session_cookie(settings, ADMIN_SUB)).json()
     assert st["connected"] is True and st["universe_count"] == 2 and st["latest_bar_at"].startswith("2025-12-11T09:03")
     assert "pw-xxxxxx" not in str(st)
+    assert st["snapshot"]["trade_date"] == "2025-12-11" and st["snapshot"]["last_error"] is None
 
 
 def test_unused_client_helper_import():

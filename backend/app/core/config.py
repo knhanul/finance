@@ -96,6 +96,8 @@ class Settings(BaseSettings):
     market_mysql_password: SecretStr | None = None
     market_mysql_connect_timeout: float = 3.0
     market_mysql_read_timeout: float = 8.0
+    # 백그라운드 요약 집계(intraday 워커) 전용 읽기 제한 — 공개 API 제한과 분리
+    market_mysql_summary_read_timeout: float = 60.0
     market_mysql_cache_seconds: float = 30.0
 
     # ── AI 연동 ───────────────────────────────────────────

@@ -83,6 +83,15 @@ services:
     depends_on:
       migrate: { condition: service_completed_successfully }
 
+  # 장중 시장 요약 스냅샷: NAS(읽기 전용)에서 요약을 계산해 DB 에 저장(공개 API 는 저장본만 읽는다)
+  intraday:
+    build: ./backend
+    env_file: .env
+    restart: unless-stopped
+    command: ["python", "-m", "app.intraday_worker"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
   # 매일 pg_dump(-Fc) + sha256 + 목록 검증, 주 1회 임시 DB 복원 테스트.
   # NAS 전송은 worker 의 backup.nas_upload 작업이 담당한다(읽기 전용 마운트).
   backup:
