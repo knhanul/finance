@@ -4,7 +4,7 @@ import { ServiceWorkerRegister } from "@/components/sw-register";
 
 export const metadata: Metadata = {
   title: "이야기가 있는 금융",
-  description: "숫자 너머의 이야기를 읽다.",
+  description: "시장의 다음 이야기를 발견하다.",
   robots: { index: false, follow: false }, // 초기 비공개 서비스
   applicationName: "이야기가 있는 금융",
   icons: {

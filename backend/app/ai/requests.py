@@ -446,8 +446,42 @@ def build_weekly_story(session: Session, d: date) -> Built:
     return Built(req, datasets, excluded)
 
 
+def build_radar_outlook(session: Session, d: date) -> Built:
+    """Forward-looking interpretation of actual recorded radar signals, not a probability model."""
+    from datetime import datetime, timedelta, time
+    from app.core.timeutil import KST, now_kst
+    from app.db.models import RadarSignal, Stock
+    from app.services.radar import permitted
+    datasets, excluded = _gate(session, [DS_INDEX], [])
+    if not permitted(session):
+        raise LookupError("KIS 장중 데이터 가공·저장 권한 미확인")
+    start = datetime.combine(d, time(9), KST)
+    end = min(start+timedelta(hours=6, minutes=30), now_kst())
+    rows = session.execute(select(RadarSignal, Stock).join(Stock, Stock.id==RadarSignal.stock_id)
+                           .where(RadarSignal.created_at>=start, RadarSignal.created_at<=end)
+                           .order_by(RadarSignal.created_at.desc()).limit(500)).all()
+    chosen = []
+    seen = set()
+    for signal, stock in rows:
+        if stock.id in seen:
+            continue
+        seen.add(stock.id)
+        chosen.append({"code": stock.short_code, "name": stock.name, "detected_at": signal.created_at.isoformat(), **signal.features})
+        if len(chosen)>=10:
+            break
+    if not chosen:
+        raise LookupError("해당 날짜에 저장된 장중 탐지 신호가 없습니다")
+    req = _base("radar-outlook", d, datasets, excluded)
+    req["data_as_of"] = max(signal.created_at for signal, _ in rows).astimezone(KST).isoformat()
+    req["subject"] = {"trade_date": d.isoformat()}
+    req["metrics"] = {"signals": chosen, "method_note": "관찰 목록 내 규칙 점수. 확률이나 현재가 아님. 탐지 당시 기준이며 장중 재확인 필요."}
+    req["research_requests"] = ["입력에 없는 뉴스나 가격을 단정하지 마세요. 상승·횡보·하락 조건과 전망 무효화 조건을 분리하세요."]
+    return Built(req, datasets, excluded)
+
+
 SUBJECT_TYPES = {"theme-classification", "theme-discovery"}
 BUILDERS: dict[str, Callable[..., Built]] = {
+    "radar-outlook": build_radar_outlook,
     "market-summary": build_market_summary,
     "daily-story": build_daily_story,
     "macro-analysis": build_macro_analysis,
@@ -460,6 +494,7 @@ BUILDERS: dict[str, Callable[..., Built]] = {
     "weekly-story": build_weekly_story,
 }
 JOB_TYPE_LABELS = {
+    "radar-outlook": "장중 신호 전망 해설",
     "market-summary": "시장 종합 해설",
     "daily-story": "오늘의 금융 이야기",
     "macro-analysis": "경제지표 해설",

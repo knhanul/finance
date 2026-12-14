@@ -44,6 +44,7 @@ def _f(key: str, label: str, area: str, scopes: list[str], *, routes: list[str] 
 
 W = ["public_web"]
 FEATURES: list[dict[str, Any]] = [
+    _f("radar", "투자 레이더", "공개 화면", W, routes=["/radar"], required=[INDEX]),
     # ── 공개 화면 ──
     _f("home", "오늘의 금융(홈)", "공개 화면", W, routes=["/home"], required=[PRICES], optional=[INDEX, MACRO],
        note="오늘의 이야기는 이야기마다 저장된 데이터셋으로 다시 확인"),
@@ -83,6 +84,7 @@ FEATURES: list[dict[str, Any]] = [
     _f("telegram", "텔레그램 금융 브리핑", "회원", ["public_web", "third_party"], required=[PRICES],
        if_used=[INDEX, FLOWS], note="두 권한 모두 허용된 섹션만 전송"),
     # ── 외부 AI 전달 ──
+    _f("ai_radar", "장중 신호 전망 해설", "외부 AI", ["ai_transfer"], required=[INDEX]),
     _f("ai_market", "AI 시장 해설·오늘의 이야기", "외부 AI", ["ai_transfer"], required=[PRICES],
        optional=[INDEX, FLOWS, MACRO]),
     _f("ai_macro", "AI 경제 해설", "외부 AI", ["ai_transfer"], required=[MACRO]),

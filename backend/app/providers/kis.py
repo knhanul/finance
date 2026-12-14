@@ -237,6 +237,14 @@ class KisProvider(BaseProvider):
                                  request_meta={"tr_id": tr, "code": short_code}))
         return res.body.get("output") or {}
 
+    def get_intraday_minutes(self, short_code: str, hour: str) -> list[dict[str, Any]]:
+        """KRX 당일분봉, 캐시 없이 조회. 저장 및 권한 검사는 호출자가 담당."""
+        res = self.get('/uapi/domestic-stock/v1/quotations/inquire-time-itemchartprice',
+                       'FHKST03010200', {'FID_COND_MRKT_DIV_CODE': 'J',
+                       'FID_INPUT_ISCD': short_code, 'FID_INPUT_HOUR_1': hour,
+                       'FID_PW_DATA_INCU_YN': 'N'}, use_cache=False)
+        return res.body.get('output2') or []
+
     def get_daily_prices(
         self, short_code: str, start: date, end: date, *, adjusted: bool = True, market_div: str = "J"
     ) -> list[dict[str, Any]]:

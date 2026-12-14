@@ -5,7 +5,8 @@ import { PublicNav } from "@/components/public-nav";
 import { num } from "@/lib/public";
 
 const NAV = [
-  { href: "/", label: "오늘의 금융" },
+  { href: "/", label: "투자 레이더" },
+  { href: "/past", label: "오늘의 금융 이야기" },
   { href: "/market", label: "시장의 흐름" },
   { href: "/leaders", label: "시장 주도주" },
   { href: "/themes", label: "테마" },

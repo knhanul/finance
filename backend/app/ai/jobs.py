@@ -252,7 +252,7 @@ def submit_result(session: Session, job_id: int, worker: str, raw_text: str, *, 
             _log(session, job, "applied", **applied)
         else:
             story = _create_story(session, job, resp, validation)
-            if validation["passed"] and cfg["auto_publish"] and not blocked(session, story.license_scope,
+            if job.job_type != "radar-outlook" and validation["passed"] and cfg["auto_publish"] and not blocked(session, story.license_scope,
                                                                              "public_web"):
                 _set_status(session, story, "published", "system:auto_publish")
     session.commit()

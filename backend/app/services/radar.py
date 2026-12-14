@@ -1,0 +1,131 @@
+"""Bounded REST polling radar. No orders, no fabricated data, no AI price targets."""
+from datetime import datetime, timedelta, time
+from math import isfinite
+from statistics import mean
+import logging
+import os
+from sqlalchemy import select, text, func
+from sqlalchemy.dialects.postgresql import insert
+from app.core.timeutil import now_kst, KST
+from app.db.models import DataLicense, Stock, RadarBar, RadarSignal, RadarResult, Theme, ThemeStock, MarketCalendar
+from app.services.radar_math import detect, outcome, VERSION, HORIZONS
+from app.services.provider_runtime import build_provider, provider_enabled
+from app.core.config import get_settings
+from app.db.session import _factory
+
+DS='kis/domestic_quotes'
+log=logging.getLogger(__name__)
+
+def permitted(db):
+    r=db.scalar(select(DataLicense).where(DataLicense.provider_code=='kis',DataLicense.dataset=='domestic_quotes'))
+    return bool(r and all(getattr(r,k)=='allowed' for k in ('personal_use','processing','long_term_storage')))
+
+
+def normalize(rows, now):
+    result={}
+    for r in rows:
+        try:
+            at=datetime.strptime(r['stck_bsop_date']+r['stck_cntg_hour'],'%Y%m%d%H%M%S').replace(tzinfo=KST,second=0)
+            if at.date()!=now.date() or not time(9)<=at.time()<time(15,30) or at+timedelta(minutes=1)>now:
+                continue
+            b=dict(zip(('open','high','low','close','volume'),[float(r[k]) for k in ('stck_oprc','stck_hgpr','stck_lwpr','stck_prpr','cntg_vol')]))
+            if not all(isfinite(v) for v in b.values()) or min(b[k] for k in ('open','high','low','close'))<=0 or b['volume']<0 or b['high']<max(b['open'],b['close']) or b['low']>min(b['open'],b['close']):
+                continue
+            result[at]={'at':at,**b}
+        except (KeyError,TypeError,ValueError):
+            continue
+    return list(result.values())
+
+
+def as_bar(r):
+    return {k:getattr(r,k) for k in ('at','open','high','low','close','volume')}
+
+
+def scan_stock(db, stock, rows, now, requested_at=None):
+    for b in normalize(rows,requested_at or now):
+        db.execute(insert(RadarBar).values(stock_id=stock.id,collected_at=now,**b).on_conflict_do_nothing())
+    start=now.replace(hour=9,minute=0,second=0,microsecond=0)
+    bars=list(db.scalars(select(RadarBar).where(RadarBar.stock_id==stock.id,RadarBar.at>=start).order_by(RadarBar.at)))
+    if not bars or now-bars[-1].at>timedelta(minutes=3):
+        return
+    last=bars[-1].at.astimezone(KST)
+    old=list(db.scalars(select(RadarBar).where(RadarBar.stock_id==stock.id,RadarBar.at>=start-timedelta(days=30),RadarBar.at<start)))
+    groups={}
+    for b in old:
+        t=b.at.astimezone(KST)
+        if last.hour*60+last.minute-4<=t.hour*60+t.minute<=last.hour*60+last.minute:
+            groups.setdefault(t.date(),[]).append(b.volume)
+    f=detect([as_bar(b) for b in bars],[sum(v) for v in groups.values() if len(v)==5])
+    if now.time()>=time(15,30) or f is None or f['score']<60:
+        return
+    # Record at actual detection time; evaluation enters at next complete minute, not historical close.
+    at=now.replace(second=0,microsecond=0)
+    db.execute(insert(RadarSignal).values(stock_id=stock.id,at=at,created_at=now,version=VERSION,score=f['score'],features={**f,'bar_at':last.isoformat()}).on_conflict_do_nothing())
+
+
+def evaluate(db, now, cost=25.0):
+    signals=db.scalars(select(RadarSignal).where(RadarSignal.at>=now-timedelta(days=2))).all()
+    for s in signals:
+        entry_at=s.at+timedelta(minutes=1)
+        for h in HORIZONS:
+            end=entry_at+timedelta(minutes=h-1)
+            if now<end+timedelta(minutes=3) or db.get(RadarResult,(s.id,h)) is not None:
+                continue
+            status='missing'; net=None; ep=None; xp=None
+            if end.astimezone(KST).time()>=time(15,30) or end.astimezone(KST).date()!=s.at.astimezone(KST).date():
+                status='outside_session'
+            else:
+                a=db.get(RadarBar,(s.stock_id,entry_at)); b=db.get(RadarBar,(s.stock_id,end))
+                if a and b and a.volume>0 and b.volume>0:
+                    ep=a.open; xp=b.close; net=outcome(ep,xp,cost); status='evaluated'
+                elif now<end+timedelta(minutes=35):
+                    continue
+            db.execute(insert(RadarResult).values(signal_id=s.id,horizon=h,status=status,net_return=net,entry_price=ep,exit_price=xp,cost_bps=cost,evaluated_at=now).on_conflict_do_nothing())
+
+
+def cycle():
+    now=now_kst(); sf=_factory()
+    codes=[x.strip() for x in os.getenv('RADAR_CODES','').split(',') if x.strip()][:100]
+    with sf() as db:
+        if not permitted(db) or not provider_enabled(db,'kis'):
+            return
+        if not db.scalar(text('SELECT pg_try_advisory_xact_lock(710016)')):
+            return
+        calendar=db.get(MarketCalendar,(now.date(),'KRX'))
+        if codes and calendar and calendar.is_open and now.weekday()<5 and time(9)<=now.time()<time(15,35):
+            provider=build_provider('kis',get_settings(),sf,archive=False)
+            stocks=db.scalars(select(Stock).where(Stock.short_code.in_(codes),Stock.status=='listed',Stock.security_type=='stock',Stock.is_suspended.is_not(True),Stock.is_administrative.is_not(True))).all()
+            try:
+                for stock in stocks:
+                    try:
+                        with db.begin_nested():
+                            current=now_kst()
+                            rows=provider.get_intraday_minutes(stock.short_code,min(current.strftime('%H%M%S'),'153000'))
+                            scan_stock(db,stock,rows,now_kst(),current)
+                    except Exception as e:
+                        log.warning('radar collection failed %s: %s',stock.short_code,type(e).__name__)
+            finally:
+                provider.client.close()
+        evaluate(db,now_kst(),float(os.getenv('RADAR_COST_BPS','25')))
+        db.commit()
+
+
+def dashboard(db):
+    now=now_kst(); since=now-timedelta(minutes=10)
+    rows=db.execute(select(RadarSignal,Stock).join(Stock,Stock.id==RadarSignal.stock_id).where(RadarSignal.at>=since).order_by(RadarSignal.score.desc(),RadarSignal.at.desc()).limit(1000)).all()
+    items=[]; seen=set()
+    for s,stock in rows:
+        if stock.id in seen: continue
+        seen.add(stock.id)
+        items.append({'code':stock.short_code,'name':stock.name,'at':s.at.isoformat(),'score':s.score,'features':s.features})
+    # Theme breadth among detected candidates only; not market-wide fund flow.
+    themes={}
+    for t,link in db.execute(select(Theme,ThemeStock).join(ThemeStock,Theme.id==ThemeStock.theme_id).where(Theme.status=='active',ThemeStock.status=='active',ThemeStock.stock_id.in_(seen),ThemeStock.relation_type.in_(['direct','indirect']),((ThemeStock.valid_until==None)|(ThemeStock.valid_until>=now.date())))):
+        themes.setdefault(t.name,set()).add(link.stock_id)
+    stats=[]
+    for h in HORIZONS:
+        values=db.execute(select(RadarResult.status,RadarResult.net_return).join(RadarSignal).where(RadarResult.horizon==h,RadarSignal.version==VERSION,RadarSignal.at>=now-timedelta(days=30))).all()
+        nets=[n for st,n in values if st=='evaluated' and n is not None]
+        stats.append({'horizon':h,'evaluated':len(nets),'excluded':len(values)-len(nets),'win_rate':round(100*sum(n>0 for n in nets)/len(nets),2) if nets else None,'mean_return':round(mean(nets),4) if nets else None})
+    latest=db.scalar(select(func.max(RadarBar.collected_at)))
+    return {'as_of':now.isoformat(),'last_collection':latest.isoformat() if latest else None,'version':VERSION,'items':items[:30],'themes':[{'name':k,'count':len(v)} for k,v in sorted(themes.items(),key=lambda kv:-len(kv[1]))][:15],'stats':stats,'configured_count':min(100,len(set(x.strip() for x in os.getenv('RADAR_CODES','').split(',') if x.strip())))}

@@ -1236,3 +1236,39 @@ class DataAccuracyRun(Base):
     checks: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
     duration_ms: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class RadarBar(Base):
+    __tablename__ = 'radar_bars'
+    stock_id: Mapped[int] = mapped_column(ForeignKey('stocks.id'), primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    open: Mapped[float] = mapped_column(Float)
+    high: Mapped[float] = mapped_column(Float)
+    low: Mapped[float] = mapped_column(Float)
+    close: Mapped[float] = mapped_column(Float)
+    volume: Mapped[float] = mapped_column(Float)
+    collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class RadarSignal(Base):
+    __tablename__ = 'radar_signals'
+    __table_args__ = (UniqueConstraint('stock_id','at','version'), Index('ix_radar_signals_at','at'))
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    stock_id: Mapped[int] = mapped_column(ForeignKey('stocks.id'))
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    version: Mapped[str] = mapped_column(String(32))
+    score: Mapped[float] = mapped_column(Float)
+    features: Mapped[dict] = mapped_column(JSONB)
+
+
+class RadarResult(Base):
+    __tablename__ = 'radar_results'
+    signal_id: Mapped[int] = mapped_column(ForeignKey('radar_signals.id'), primary_key=True)
+    horizon: Mapped[int] = mapped_column(Integer, primary_key=True)
+    status: Mapped[str] = mapped_column(String(24))
+    net_return: Mapped[float | None] = mapped_column(Float)
+    entry_price: Mapped[float | None] = mapped_column(Float)
+    exit_price: Mapped[float | None] = mapped_column(Float)
+    cost_bps: Mapped[float] = mapped_column(Float)
+    evaluated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

@@ -1,158 +1,26 @@
 "use client";
-
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { MarketCard } from "@/components/market-blocks";
-import { BlockedNote, Change, Empty, H2, PublicShell } from "@/components/public";
-import { TempBar } from "@/components/theme-charts";
-import { fmtAsOf, fmtPeriod, type Home, type LeadersResp, num, publicApi, type ThemesResp } from "@/lib/public";
-
-export default function HomePage() {
-  const [data, setData] = useState<Home | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [leaders, setLeaders] = useState<LeadersResp | null>(null);
-  const [themes, setThemes] = useState<ThemesResp | null>(null);
-  useEffect(() => {
-    publicApi<Home>("/api/public/home").then(setData).catch((e) => setError(e.message));
-    publicApi<LeadersResp>("/api/public/leaders?period=20").then(setLeaders).catch(() => setLeaders(null));
-    publicApi<ThemesResp>("/api/public/themes").then(setThemes).catch(() => setThemes(null));
-  }, []);
-  const lead = leaders && !leaders.blocked && leaders.available ? leaders : null;
-  const hot = themes && !themes.blocked && themes.available ? themes : null;
-
-  return (
-    <PublicShell active="/">
-      {error && <Empty>데이터를 불러오지 못했습니다: {error}</Empty>}
-      {!data && !error && <p className="text-sm text-muted">불러오는 중…</p>}
-      {data && (
-        <div className="space-y-12">
-          <section aria-labelledby="today-story">
-            <p className="text-xs tracking-widest text-muted">오늘의 금융 이야기</p>
-            {data.daily_story ? (
-              <article className="mt-2">
-                <h1 id="today-story" className="font-serif text-3xl font-semibold leading-tight sm:text-4xl">
-                  <Link href={`/stories/${data.daily_story.id}`} className="hover:underline">{data.daily_story.title}</Link>
-                </h1>
-                {data.daily_story.subtitle && <p className="mt-2 text-lg text-muted">{data.daily_story.subtitle}</p>}
-                {data.daily_story.summary && <p className="mt-5 max-w-3xl text-[17px] leading-8">{data.daily_story.summary}</p>}
-                <p className="mt-4 text-xs text-muted">
-                  데이터 기준 {fmtAsOf(data.daily_story.data_as_of)} ·{" "}
-                  <Link href={`/stories/${data.daily_story.id}`} className="border-b border-ink text-ink">이야기 전체 읽기 →</Link>
-                </p>
-              </article>
-            ) : (
-              <div className="mt-2">
-                <h1 id="today-story" className="font-serif text-3xl font-semibold">아직 게시된 이야기가 없습니다</h1>
-                <p className="mt-3 text-sm text-muted">
-                  이야기는 수집·계산된 데이터로 AI 가 작성하고, 자동 검증과 관리자 확인을 거친 뒤 게시됩니다.
-                </p>
-              </div>
-            )}
-          </section>
-
-          <section>
-            <H2 aside={data.trade_date ? `${data.trade_date} 종가 기준` : undefined}>시장 기상도</H2>
-            {Object.keys(data.markets).length === 0 ? (
-              <Empty>아직 계산된 시장 분석이 없습니다.</Empty>
-            ) : (
-              <div className="grid gap-8 md:grid-cols-2 [&>*]:min-w-0">
-                {Object.entries(data.markets).map(([k, v]) => (
-                  <MarketCard key={k} market={k} data={v} />
-                ))}
-              </div>
-            )}
-            <p className="mt-4 text-right text-sm">
-              <Link href="/market" className="border-b border-ink">시장의 흐름 자세히 →</Link>
-            </p>
-          </section>
-
-          <section>
-            <H2 aside={lead ? `${lead.trade_date} · 20거래일 기준` : undefined}>현재 시장 주도주</H2>
-            {leaders?.blocked ? <BlockedNote message={leaders.message} datasets={leaders.datasets} /> : !lead ? (
-              <Empty>아직 계산된 주도주 순위가 없습니다.</Empty>
-            ) : (
-              <>
-                <ol className="grid gap-x-8 sm:grid-cols-2 [&>*]:min-w-0" style={{ fontVariantNumeric: "tabular-nums" }}>
-                  {lead.items.slice(0, 6).map((it) => (
-                    <li key={it.code} className="flex items-baseline gap-3 border-b border-line/60 py-2 text-sm">
-                      <span className="w-5 font-semibold">{it.rank_all}</span>
-                      <Link href={`/leaders/${it.code}`} className="min-w-0 flex-1 truncate hover:underline">{it.name}
-                        {it.labels.includes("new_leader") && <span className="ml-1 rounded bg-ink px-1 text-[11px] text-white">신규</span>}</Link>
-                      <span className="text-xs text-muted">시장 대비</span> <Change value={it.relative_pp} unit="%p" />
-                    </li>
-                  ))}
-                </ol>
-                <p className="mt-3 text-right text-sm"><Link href="/leaders" className="border-b border-ink">주도주 순위와 변화 →</Link></p>
-              </>
-            )}
-          </section>
-
-          <section>
-            <H2 aside={hot ? `${hot.trade_date} · 5거래일 기준` : undefined}>오늘의 인기 테마</H2>
-            {themes?.blocked ? <BlockedNote message={themes.message} datasets={themes.datasets} /> : !hot ? (
-              <Empty>아직 계산된 테마 온도가 없습니다.</Empty>
-            ) : (
-              <>
-                <ol className="grid gap-x-8 sm:grid-cols-2 [&>*]:min-w-0">
-                  {hot.hot.slice(0, 6).map((t) => (
-                    <li key={t.id} className="flex items-center gap-3 border-b border-line/60 py-2 text-sm">
-                      <span className="w-5 font-semibold">{t.rank}</span>
-                      <Link href={`/themes/${t.slug}`} className="min-w-0 flex-1 truncate hover:underline">{t.name}
-                        {t.lifecycle_label && <span className="ml-1 text-[11px] text-muted">{t.lifecycle_label}</span>}</Link>
-                      <TempBar score={t.score} label={t.name} />
-                    </li>
-                  ))}
-                </ol>
-                <p className="mt-3 text-right text-sm"><Link href="/themes" className="border-b border-ink">테마 온도와 흐름 →</Link></p>
-              </>
-            )}
-          </section>
-
-          <section>
-            <H2>환율과 금리</H2>
-            {data.macro.blocked ? (
-              <BlockedNote message={data.macro.message} datasets={data.macro.datasets} />
-            ) : Object.keys(data.macro.items).length === 0 ? (
-              <Empty>검증·수집된 경제지표가 아직 없습니다.</Empty>
-            ) : (
-              <table className="w-full text-sm" style={{ fontVariantNumeric: "tabular-nums" }}>
-                <thead className="text-left text-xs text-muted">
-                  <tr className="border-b border-line">
-                    <th className="py-2 font-medium">지표</th>
-                    <th className="py-2 pl-3 text-right font-medium">값</th>
-                    <th className="py-2 pl-3 text-right font-medium">직전 대비</th>
-                    <th className="py-2 pl-3 text-right font-medium">기준</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {Object.entries(data.macro.items).map(([k, v]) => (
-                    <tr key={k} className="border-b border-line/60">
-                      <td className="py-2">{v.name}</td>
-                      <td className="whitespace-nowrap py-2 pl-3 text-right">{num(v.value)} <span className="text-xs text-muted">{v.unit ?? ""}</span></td>
-                      <td className="whitespace-nowrap py-2 pl-3 text-right"><Change value={v.change ?? null} unit="" /></td>
-                      <td className="whitespace-nowrap py-2 pl-3 text-right text-xs text-muted">{fmtPeriod(v.period)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </section>
-
-          {data.stories.length > 0 && (
-            <section>
-              <H2>최근 이야기</H2>
-              <ul className="divide-y divide-line">
-                {data.stories.map((s) => (
-                  <li key={s.id} className="py-3">
-                    <p className="text-xs text-muted">{s.label} · {fmtAsOf(s.data_as_of)}</p>
-                    <Link href={`/stories/${s.id}`} className="font-serif text-lg font-semibold hover:underline">{s.title}</Link>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-        </div>
-      )}
-    </PublicShell>
-  );
+import { PublicShell, Change } from "@/components/public";
+import { publicApi } from "@/lib/public";
+type Signal={code:string;name:string;at:string;score:number;features:{ratio:number;return_5m:number;relative_volume:number|null;price:number;breakout_level:number;invalid_level:number;bar_at:string}};
+type Radar={blocked:boolean;message?:string;as_of?:string;last_collection?:string|null;configured_count?:number;items?:Signal[];themes?:{name:string;count:number}[];stats?:{horizon:number;evaluated:number;excluded:number;win_rate:number|null;mean_return:number|null}[]};
+const stamp=(s?:string|null)=>s?new Date(s).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"}):"없음";
+export default function Home(){
+ const [data,setData]=useState<Radar|null>(null); const [error,setError]=useState(""); const [min,setMin]=useState(60);
+ useEffect(()=>{let alive=true;let timer:ReturnType<typeof setTimeout>;const load=async()=>{try{const d=await publicApi<Radar>("/api/public/radar");if(alive){setData(d);setError("");}}catch(e){if(alive){setError(String(e));setData(null);}}finally{if(alive)timer=setTimeout(load,30000);}};void load();return()=>{alive=false;clearTimeout(timer);};},[]);
+ return <PublicShell active="/"><div className="space-y-8">
+ <header className="border-b border-line pb-5"><p className="text-xs tracking-widest text-accent">NUNI FINANCE / INVESTMENT RADAR</p><h1 className="mt-2 font-serif text-3xl font-semibold">시장의 다음 이야기를 발견하다.</h1><p className="mt-3 text-muted">장중 거래량·가격 변화의 초기 신호를 찾아 다음 움직임을 관찰합니다.</p><Link href="/past" className="mt-3 inline-block text-sm underline">기존 시장 해설과 금융 이야기 →</Link></header>
+ {error&&<p role="alert">조회 실패: {error}</p>}{!data&&!error&&<p>불러오는 중…</p>}{data?.blocked&&<p className="border border-line p-4">{data.message}</p>}
+ {data&&!data.blocked&&<>
+ <div className="grid gap-3 sm:grid-cols-3">{[["관찰 설정 종목",String(data.configured_count??0)],["최근 10분 탐지",String(data.items?.length??0)],["마지막 수집 (KST)",stamp(data.last_collection)]].map(([k,v])=><div key={k} className="rounded-xl border border-line bg-white p-4"><p className="text-xs text-muted">{k}</p><p className="mt-2 text-xl font-semibold">{v}</p></div>)}</div>
+ <p className="text-xs text-muted">조회 시각 {stamp(data.as_of)} · 30초마다 화면 갱신 · REST 분봉 기반, 전 종목 실시간 체결 아님</p>
+ <section><div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3"><h2 className="text-xl font-semibold">상승 초기 신호</h2><label className="text-sm">최소 점수 <select value={min} onChange={e=>setMin(Number(e.target.value))} className="rounded border border-line p-1"><option>60</option><option>70</option><option>80</option><option>90</option></select></label></div>
+ <div className="grid gap-3 pt-3 sm:grid-cols-2">{(data.items??[]).filter(s=>s.score>=min).map(s=><article key={s.code} className="rounded-xl border border-line bg-white p-4"><div className="flex justify-between"><Link href={`/stocks/${s.code}`} className="font-semibold underline">{s.name} <span className="text-xs text-muted">{s.code}</span></Link><strong className="text-xl text-accent">{s.score.toFixed(1)}</strong></div><p className="mt-2 text-xs text-muted">탐지 {stamp(s.at)} · 분봉 {stamp(s.features.bar_at)}</p><p className="mt-3">거래량 {s.features.ratio}배 · 5분 변화 <Change value={s.features.return_5m}/></p><p className="text-sm">동시간대 거래량: {s.features.relative_volume??"표본 부족"}</p><p className="mt-3 text-sm">관찰 기준 {s.features.price.toLocaleString()}원 · 직전 고점 {s.features.breakout_level.toLocaleString()}원</p><p className="text-sm text-muted">직전 저점 {s.features.invalid_level.toLocaleString()}원 이탈 시 초기 강세 재검토</p></article>)}</div>
+ {!(data.items??[]).some(s=>s.score>=min)&&<p className="py-5 text-muted">조건에 맞는 최근 신호가 없습니다. 장외 시간 또는 분봉 부족일 수 있습니다.</p>}<p className="text-xs text-muted">점수는 규칙 기반 탐지 지표이며 상승 확률이 아닙니다.</p></section>
+ <section><h2 className="border-b border-line pb-3 text-xl font-semibold">테마별 동시 신호</h2>{(data.themes??[]).map(t=><div key={t.name} className="flex justify-between border-b border-line py-2"><span>{t.name}</span><span>{t.count}종목</span></div>)}{!data.themes?.length&&<p className="py-3 text-muted">탐지된 테마 없음</p>}<p className="text-xs text-muted">관찰 종목 내 동시 발생 건수이며 시장 전체 자금 이동은 아닙니다.</p></section>
+ <section><h2 className="border-b border-line pb-3 text-xl font-semibold">예측 성적표 · 최근 30일</h2><div className="grid gap-3 pt-3 sm:grid-cols-2">{data.stats?.map(s=><div key={s.horizon} className="rounded-xl border border-line bg-white p-4"><strong>{s.horizon}분 가상 성과</strong><p className="mt-2">평균 순수익률 <Change value={s.mean_return}/></p><p>양수 비율 {s.win_rate===null?"표본 없음":`${s.win_rate}%`}</p><p className="text-xs text-muted">평가 {s.evaluated}건 · 제외 {s.excluded}건</p></div>)}</div><p className="mt-2 text-xs text-muted">다음 분봉 시가 진입 가정, 비용 차감. 실제 체결과 포트폴리오 성과가 아닙니다.</p></section>
+ </>}
+ <section><h2 className="border-b border-line pb-3 text-xl font-semibold">단기·스윙 추가 분석</h2><div className="grid gap-3 pt-3 sm:grid-cols-3">{[["/hidden","차기 주도주·숨은 상승주","기존 일봉 기반 탐색"],["/themes","테마 생애주기","기존 일별 테마 온도"],["/graph","후발 수혜 관계 탐색","기존 기업 연결 근거"],["/similar","유사 시장 통계","과거 사례 확인"],["/stories","AI 전망과 이야기","검토 후 게시된 해설"],["/me","내 금융","기존 관심종목·알림"]].map(([href,title,note])=><Link key={href} href={href} className="rounded-xl border border-line bg-white p-4"><strong>{title} →</strong><p className="text-sm text-muted">{note}</p></Link>)}</div></section>
+ </div></PublicShell>;
 }
