@@ -1294,6 +1294,7 @@ class OutlookSnapshot(Base):
 
 class OutlookDisclosure(Base):
     __tablename__ = 'outlook_disclosures'
+    __table_args__ = (Index('ix_outlook_disclosures_date', 'received_date'),)
     receipt: Mapped[str] = mapped_column(String(20), primary_key=True)
     received_date: Mapped[date] = mapped_column(Date, nullable=False)
     observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

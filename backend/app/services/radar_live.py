@@ -8,7 +8,7 @@ from app.db.session import _factory, get_engine
 from app.db.models import MarketCalendar, Stock, User, WatchlistItem, TelegramDelivery, DataLicense
 from app.services.provider_runtime import build_provider, provider_enabled
 from app.services.radar import permitted, universe, DS
-from app.services.radar_live_math import parse_frame, pressure
+from app.services.radar_live_math import parse_frame, pressure, parse_estimate
 from app.ai.licenses import license_status
 from app.services import telegram, personal
 from sqlalchemy.dialects.postgresql import insert
@@ -23,12 +23,35 @@ def session_open(db, now):
 
 def strict(db, scope): return license_status(db,[DS],scope).get(DS)=='allowed'
 
+def estimates_public(db):
+    # 필드명을 실제 응답으로 확인하기 전에는 화면에 내지 않는다(별도 스위치, 기본 꺼짐).
+    if not enabled('RADAR_LIVE_ESTIMATES_PUBLIC'): return False
+    lic=license_status(db,['kis/investor_flows'],'public_web').get('kis/investor_flows')
+    return lic=='allowed'
+
 def live_allowed(db):
     return permitted(db) and provider_enabled(db,'kis')
 
 def save(db, code, kind, at, data):
     db.execute(text('''INSERT INTO radar_live_latest(code,kind,at,payload) VALUES (:code,:kind,:at,CAST(:payload AS jsonb))
     ON CONFLICT(code,kind) DO UPDATE SET at=excluded.at,payload=excluded.payload WHERE radar_live_latest.at<=excluded.at'''),dict(code=code,kind=kind,at=at,payload=json.dumps(data,allow_nan=False)))
+
+RECONNECT_SECONDS=1
+# WebSocket 접속키는 세션마다 새로 받지 않고 재사용한다(KIS 접속키 유효기간 안). 거부·접속 실패 시 버린다.
+_APPROVAL={}
+
+def approval_key(provider, now=None):
+    import hashlib
+    key,secret=provider._credentials()
+    fp=hashlib.sha256((provider.base_url+key).encode()).hexdigest()
+    ttl=max(1,min(23,int(os.getenv('RADAR_WS_APPROVAL_TTL_HOURS','12'))))*3600
+    t=clock.monotonic() if now is None else now
+    if _APPROVAL.get('fp')==fp and t-_APPROVAL.get('at',-1e18)<ttl:
+        return _APPROVAL['key']
+    response=provider.client.post(provider.base_url+'/oauth2/Approval',json={'grant_type':'client_credentials','appkey':key,'secretkey':secret})
+    response.raise_for_status(); approval=response.json()['approval_key']
+    _APPROVAL.clear(); _APPROVAL.update(fp=fp,at=t,key=approval)
+    return approval
 
 def rank_codes(provider):
     res=provider.get('/uapi/domestic-stock/v1/quotations/volume-rank','FHPST01710000',{
@@ -50,11 +73,18 @@ def dashboard(db, now):
     rows=db.execute(text("SELECT code,kind,at,payload FROM radar_live_latest WHERE at>=:since AND at<=:now AND kind IN ('trade','quote')"),{'since':now-timedelta(seconds=30),'now':now}).all()
     grouped={}
     for code,kind,at,payload in rows: grouped.setdefault(code,{})[kind]=(at,payload)
+    # 추정 수급은 세션 시작 때(약 5분 간격) 조회하므로 10분 이내 값만 붙인다. 투자자별 수급 권한도 확인한다.
+    estimates={}
+    if estimates_public(db):
+        for code,at,payload in db.execute(text("SELECT code,at,payload FROM radar_live_latest WHERE kind='estimate' AND at>=:since AND at<=:now AND code = ANY(:codes)"),{'since':now-timedelta(minutes=10),'now':now,'codes':list(grouped)}).all():
+            e=parse_estimate(payload)
+            if e: estimates[code]={**e,'at':at.isoformat()}
+    names=dict(db.execute(select(Stock.short_code,Stock.name).where(Stock.short_code.in_(list(grouped)),Stock.status=='listed')).all()) if grouped else {}
     result=[]
     for code,g in grouped.items():
         if 'trade' not in g or 'quote' not in g or abs((g['trade'][0]-g['quote'][0]).total_seconds())>10: continue
         p=pressure(g['trade'][1],g['quote'][1])
-        if p: result.append({'code':code,'at':min(g['trade'][0],g['quote'][0]).isoformat(),'price':g['trade'][1]['price'],**p})
+        if p: result.append({'code':code,'name':names.get(code),'at':min(g['trade'][0],g['quote'][0]).isoformat(),'price':g['trade'][1]['price'],**p,'estimate':estimates.get(code)})
     return sorted(result,key=lambda x:(not x['watch'],-x['strength'],x['code']))
 
 def alert(db, now):
@@ -109,12 +139,14 @@ def run_session():
                                 if isinstance(rows,list) and rows: save(db,code,'estimate',now_kst(),{'rows':rows})
                             except Exception as e: log.warning('estimate unavailable: %s',type(e).__name__)
                         db.commit()
-                key,secret=provider._credentials()
-                response=provider.client.post(provider.base_url+'/oauth2/Approval',json={'grant_type':'client_credentials','appkey':key,'secretkey':secret})
-                response.raise_for_status(); approval=response.json()['approval_key']
+                approval=approval_key(provider)
                 url='ws://ops.koreainvestment.com:'+('21000' if provider.environment=='real' else '31000')
             finally: provider.client.close()
-            with connect(url,open_timeout=15,close_timeout=3,ping_interval=None,max_size=2**20) as ws:
+            try:
+                ws_cm=connect(url,open_timeout=15,close_timeout=3,ping_interval=None,max_size=2**20)
+            except Exception:
+                _APPROVAL.clear(); raise
+            with ws_cm as ws:
                 for code in codes:
                     for tr in ('H0STCNT0','H0STASP0'):
                         ws.send(json.dumps({'header':{'approval_key':approval,'custtype':'P','tr_type':'1','content-type':'utf-8'},'body':{'input':{'tr_id':tr,'tr_key':code}}})); clock.sleep(.15)
@@ -125,7 +157,8 @@ def run_session():
                     if isinstance(msg,str) and msg.startswith('{'):
                         sys=json.loads(msg)
                         if sys.get('header',{}).get('tr_id')=='PINGPONG': ws.pong(msg.encode())
-                        elif (sys.get('body') or {}).get('rt_cd') not in (None,'0'): log.warning('KIS subscription rejected')
+                        elif (sys.get('body') or {}).get('rt_cd') not in (None,'0'):
+                            log.warning('KIS subscription rejected'); _APPROVAL.clear()
                     elif isinstance(msg,str):
                         for code,kind,at,payload in parse_frame(msg,now_kst()):
                             if code in codes: pending[(code,kind)]=(at,payload)
@@ -138,15 +171,26 @@ def run_session():
                         for (code,kind),(at,payload) in pending.items(): save(db,code,kind,at,payload)
                         db.commit(); pending.clear(); flush=tick
                         alert(db,now_kst())
+            return True  # 세션을 끝까지 마쳤다 → 바로 다시 연결
         finally:
             db.rollback(); lock.execute(text('SELECT pg_advisory_unlock(710017)')); lock.commit()
 
 def main():
     logging.basicConfig(level=logging.INFO)
+    from app.services.ops_status import record
+    sf=_factory()
     while True:
+        completed=False
         if enabled('RADAR_WS_ENABLED'):
-            try: run_session()
-            except Exception as e: log.warning('live session ended: %s',type(e).__name__)
-        clock.sleep(60)
+            try:
+                completed=bool(run_session())
+                record(sf,'radar-live','ok' if completed else 'idle',reason=None if completed else '장외·권한·대상 종목 없음 중 하나')
+            except Exception as e:
+                log.warning('live session ended: %s',type(e).__name__)
+                record(sf,'radar-live','error',error=type(e).__name__)
+        else:
+            record(sf,'radar-live','off',reason='RADAR_WS_ENABLED=false')
+        # 정상 종료한 세션은 1초 뒤 재연결(이전에는 60초 공백). 장외·오류·비활성은 60초 대기.
+        clock.sleep(RECONNECT_SECONDS if completed else 60)
 
 if __name__=='__main__': main()

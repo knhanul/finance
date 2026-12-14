@@ -17,6 +17,7 @@ from app.core.timeutil import now_kst
 from app.db.session import _factory
 from app.services import intraday as it
 from app.services import intraday_snapshot as snap
+from app.services.ops_status import record
 
 log = logging.getLogger(__name__)
 LOCK_KEY = 710020
@@ -61,11 +62,16 @@ if __name__ == "__main__":
     factory = _factory()
     while True:
         if not enabled():
+            record(factory, "intraday", "off", reason="INTRADAY_SNAPSHOT_ENABLED=false")
             time.sleep(300)
             continue
         try:
             elapsed, failed = cycle(factory)
+            record(factory, "intraday", "error" if failed else "ok",
+                   error="스냅샷 계산 실패(NAS 미설정·연결 오류 등, 장중 요약 오류 기록 참고)" if failed else None,
+                   detail={"elapsed_s": round(elapsed, 1)})
         except Exception as exc:  # noqa: BLE001
             elapsed, failed = 0.0, True
             log.error("intraday cycle: %s", type(exc).__name__)
+            record(factory, "intraday", "error", error=type(exc).__name__)
         time.sleep(snap.next_delay(now_kst(), elapsed, failed))

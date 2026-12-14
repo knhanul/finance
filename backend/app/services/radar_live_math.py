@@ -41,3 +41,29 @@ def pressure(trade, quote):
     spread=100*(quote['ask']-quote['bid'])/((quote['ask']+quote['bid'])/2)
     return {'imbalance':round(imbalance,4),'spread_pct':round(spread,4),'strength':trade['strength'],
             'watch':imbalance>=.2 and trade['strength']>=120 and spread<=.5}
+
+
+# 종목별 외국인·기관 장중 추정 순매수(KIS HHPTJ04160200 output2).
+# 필드명은 KIS 문서 기준이며 실제 응답으로는 아직 확인하지 않았다. 없거나 숫자가 아니면 표시하지 않는다.
+ESTIMATE_FIELDS={'foreign':'frgn_fake_ntby_qty','institution':'orgn_fake_ntby_qty','total':'sum_fake_ntby_qty'}
+
+
+def _num(v):
+    try:
+        x=float(str(v).replace(',',''))
+    except (TypeError,ValueError):
+        return None
+    return x if x==x and abs(x)<1e15 else None
+
+
+def parse_estimate(payload):
+    """가장 최근 집계 행의 추정 순매수 수량(주). 확정 수급이 아니다."""
+    rows=[r for r in (payload or {}).get('rows') or [] if isinstance(r,dict)]
+    if not rows: return None
+    def order(r):
+        v=_num(r.get('bsop_hour_gb'))
+        return v if v is not None else -1
+    latest=max(rows,key=order) if any(order(r)>=0 for r in rows) else rows[0]
+    out={k:_num(latest.get(f)) for k,f in ESTIMATE_FIELDS.items()}
+    if all(v is None for v in out.values()): return None
+    return {**{k:(int(v) if v is not None else None) for k,v in out.items()},'unit':'주','kind':'장중 추정(확정 아님)'}

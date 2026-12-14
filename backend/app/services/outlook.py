@@ -48,7 +48,7 @@ def collect_disclosures(db, now, sf):
                 receipt=str(r['rcept_no']); code=str(r['stock_code']); title=str(r['report_nm'])[:300]
                 day=datetime.strptime(r['rcept_dt'],'%Y%m%d').date()
                 if not re.fullmatch(r'\d{14}',receipt) or not re.fullmatch(r'[0-9A-Z]{6}',code) or day>now.date(): continue
-                payload={'code':code,'title':title,'kind':event_kind(title),'url':'https://dart.fss.or.kr/dsaf001/main.do?rcpNo='+receipt,'received_date':day.isoformat(),'impact':'미확정 — '+impact_checks(event_kind(title))}
+                payload={'code':code,'name':str(r.get('corp_name') or '')[:100] or None,'title':title,'kind':event_kind(title),'url':'https://dart.fss.or.kr/dsaf001/main.do?rcpNo='+receipt,'received_date':day.isoformat(),'impact':'미확정 — '+impact_checks(event_kind(title))}
                 db.execute(insert(OutlookDisclosure).values(receipt=receipt,received_date=day,observed_at=now_kst(),payload=payload).on_conflict_do_nothing())
             except (KeyError,TypeError,ValueError): continue
         db.commit()
@@ -58,27 +58,53 @@ def collect_disclosures(db, now, sf):
 def events(db, now):
     if not allowed(db,DS_DART): return []
     rows=db.scalars(select(OutlookDisclosure).where(OutlookDisclosure.received_date>=now.date()-timedelta(days=3),OutlookDisclosure.observed_at<=now).order_by(OutlookDisclosure.received_date.desc(),OutlookDisclosure.receipt.desc()).limit(80)).all()
-    return [{**r.payload,'observed_at':r.observed_at.isoformat()} for r in rows]
+    names=stock_names(db,{r.payload.get('code') for r in rows})
+    out=[]
+    for r in rows:
+        p=dict(r.payload)
+        # 분류 규칙 개선을 이미 저장된 공시에도 적용(제목은 그대로, 분류·확인 항목만 다시 계산)
+        p['kind']=event_kind(p.get('title',''))
+        p['impact']='미확정 — '+impact_checks(p['kind'])
+        p['name']=names.get(p.get('code')) or p.get('name')
+        out.append({**p,'observed_at':r.observed_at.isoformat()})
+    return out
+
+
+def stock_names(db, codes):
+    """종목코드 → 종목명. 같은 코드가 여럿이면 상장 종목을 우선한다."""
+    codes=[c for c in codes if c]
+    if not codes: return {}
+    out={}
+    for code,name,status in db.execute(select(Stock.short_code,Stock.name,Stock.status).where(Stock.short_code.in_(codes)).order_by((Stock.status=='listed').asc(),Stock.id)):
+        out[code]=name  # listed 가 마지막에 와서 우선
+    return out
 
 
 def news(db, now):
     if not allowed(db,DS_NEWS): return []
     rows=db.scalars(select(OutlookNews).where(OutlookNews.published_at>=now-timedelta(days=3),OutlookNews.published_at<=now,OutlookNews.observed_at<=now).order_by(OutlookNews.published_at.desc(),OutlookNews.id.desc()).limit(40)).all()
-    return [{**r.payload,'published_at':r.published_at.isoformat(),'observed_at':r.observed_at.isoformat()} for r in rows]
+    names=stock_names(db,{r.payload.get('code') for r in rows})
+    return [{**r.payload,'name':names.get(r.payload.get('code')),'published_at':r.published_at.isoformat(),'observed_at':r.observed_at.isoformat()} for r in rows]
 
 
-def build_snapshot(db, now, target, phase, before):
-    if not allowed(db,DS_PRICES): return None
+def _no(why, reason):
+    if why is not None: why.append(reason)
+    return None
+
+
+def build_snapshot(db, now, target, phase, before, why=None):
+    """why(list)를 주면 만들지 못한 이유를 남긴다(관리자 운영 상태 화면)."""
+    if not allowed(db,DS_PRICES): return _no(why,'공공데이터 시세 이용 권한(개인이용·가공·장기저장) 미허용')
     days=sessions(db,now.date(),before)
-    if len(days)!=25: return None
+    if len(days)!=25: return _no(why,f'거래일 달력 {len(days)}일 — 최근 25거래일 필요(시세 수집 시 기록)')
     expected=days[-1]
     # 공공데이터는 다음 영업일 오후에 갱신될 수 있다. 한 거래일까지만 지연 허용.
     latest=db.scalar(select(func.max(StockPriceDaily.trade_date)).where(StockPriceDaily.provider_code=='public_data',StockPriceDaily.adjusted.is_(False),StockPriceDaily.trade_date<=expected,StockPriceDaily.collected_at<=now,StockPriceDaily.updated_at<=now))
-    if latest is None or latest not in days[-2:]: return None
+    if latest is None or latest not in days[-2:]: return _no(why,f'공공데이터 시세가 늦음 — 최신 {latest}, 필요 {days[-2]} 이후')
     lag=0 if latest==expected else 1
     if lag:
         days=sessions(db,latest)
-        if len(days)!=25 or days[-1]!=latest: return None
+        if len(days)!=25 or days[-1]!=latest: return _no(why,'지연 보정 후 거래일 달력 25일 부족')
     rows=db.execute(select(Stock,StockPriceDaily).join(StockPriceDaily,Stock.id==StockPriceDaily.stock_id).where(
         Stock.status=='listed',Stock.security_type=='stock',Stock.market.in_(['KOSPI','KOSDAQ']),Stock.is_suspended.is_not(True),Stock.is_administrative.is_not(True),
         StockPriceDaily.trade_date.in_(days),StockPriceDaily.provider_code=='public_data',StockPriceDaily.adjusted.is_(False),
@@ -91,7 +117,7 @@ def build_snapshot(db, now, target, phase, before):
         if [d for d,_ in rs]!=days: continue
         f=swing([r for _,r in rs]); st=info[sid]
         if f: items.append({'code':st.short_code,'name':st.name,'market':st.market,**f})
-    if not items: return None
+    if not items: return _no(why,'25거래일 시세가 모두 있는 주권 종목 없음(종목 유형 kis.master_sync·시세 누락 확인)')
     items.sort(key=lambda x:(-x['score'],-x['return_5d'],x['code']))
     by_code={x['code']:x for x in items}; memberships=defaultdict(set)
     for t,link,member in db.execute(select(Theme,ThemeStock,Stock).join(ThemeStock,Theme.id==ThemeStock.theme_id).join(Stock,Stock.id==ThemeStock.stock_id).where(Theme.status=='active',ThemeStock.status=='active',ThemeStock.relation_type.in_(['direct','indirect']),((ThemeStock.valid_until==None)|(ThemeStock.valid_until>=now.date())))):

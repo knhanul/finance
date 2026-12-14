@@ -18,7 +18,7 @@ def test_public_cache_rechecks_dataset_permission(monkeypatch):
 
 
 def test_rotation_observations_freeze_members(monkeypatch):
-    calls=[]; db=SimpleNamespace(execute=lambda stmt:calls.append(stmt.compile().params))
+    calls=[]; db=SimpleNamespace(execute=lambda stmt:calls.append(stmt.compile().params),scalar=lambda stmt:None)
     monkeypatch.setattr(p,'allowed',lambda *a:True)
     now=datetime(2026,12,14,10,0,23,tzinfo=KST)
     p.record_rotation(db,now,{'_stock_ids':{'A':1,'B':2,'C':3},'leaders':[{'code':'A'}],'rotation':[{'name':'테마','state':'expanding','observed_codes':['A','B','C']},{'name':'약화','state':'weakening','observed_codes':['A']}]})

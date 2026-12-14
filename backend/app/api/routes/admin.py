@@ -553,3 +553,11 @@ def create_outlook_news(body: OutlookNewsInput,db: Session=Depends(get_db),actor
         raise HTTPException(422,'시간대 포함 발표시각이 필요하며 미래 시각은 허용되지 않습니다')
     r=OutlookNews(published_at=body.published_at,observed_at=now,created_by=actor,payload={'title':body.title,'url':body.url,'summary':body.summary,'code':body.code,'kind':'관리자 확인 뉴스','impact':'가설 — 사업 연관성·가격 선반영·반대 근거 확인'})
     db.add(r);db.commit();return {'id':r.id}
+
+
+@router.get("/ops")
+def ops_status(db: Session = Depends(get_db)) -> dict:
+    """워커 실행 기록·기능 설정·기반 데이터 점검(읽기 전용)."""
+    from app.services import ops_status as ops
+
+    return ops.overview(db)

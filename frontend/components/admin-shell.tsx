@@ -7,6 +7,7 @@ import { loginUrl, logout, useMe } from "@/lib/auth";
 
 const NAV = [
   { href: "/admin", label: "개요" },
+  { href: "/admin/ops", label: "운영 상태" },
   { href: "/admin/providers", label: "데이터 제공처" },
   { href: "/admin/jobs", label: "수집 작업" },
   { href: "/admin/stocks", label: "종목 마스터" },

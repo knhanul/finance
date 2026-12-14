@@ -21,7 +21,7 @@ export TEST_DATABASE_URL=postgresql+psycopg://user:pass@localhost:5432/nuni_test
 .venv/bin/ruff check app tests
 ```
 
-## 3. 현재 테스트 (244건)
+## 3. 현재 테스트 (302건)
 
 | 파일 | 범위 |
 |---|---|
@@ -54,6 +54,7 @@ export TEST_DATABASE_URL=postgresql+psycopg://user:pass@localhost:5432/nuni_test
 | `test_scheduler_api.py` | n8n 스케줄러 API: 토큰 미설정 503·없거나 틀린 토큰 401·관리자 쿠키만으로는 거부, 허용 작업 등록·`dedupe_key` 중복 방지·`created_by=scheduler:n8n`, 알 수 없는 작업 유형 400 |
 | `test_webdav_auth.py` | NAS WebDAV Basic·Digest 인증 협상(PROPFIND·PUT), 스트리밍 업로드 전 인증 확인, Digest nonce 만료 시 스트리밍 재전송(본문을 실제로 소비하는 전송 계층으로 검증) |
 | `test_v11_history.py` | 증권 유형 추정(우선주·‘대우’ 보통주·스팩), 수집 시 마스터 미등록 종목 미확인 등록·관측 기간 갱신, 원본 재처리(버려진 행 복구·손상 파일 건너뜀·개장일 기록·이어 등록·외부 모드에서도 실행·멱등), 분석 이력 일괄 계산(묶음 이어 실행·스냅샷·AI 없음, 일시정지·재개·취소·오류 계속), 관리자 API 권한·입력 검증·중복 (가짜 시세·가짜 원본) |
+| `test_v14_review_fixes.py` | 검토 1차 수정: 30분 구간 첫 신호만 평가·관측 중복 방지, 공시 분류 순서(거래정지·정지해제·정정·계약), 장중 추정 수급 해석·표시 스위치, 접속키 재사용·만료, 자동 관찰 종목(공공데이터 전일 거래대금·오늘 자 제외·수동 우선)·0종목 이유, 공시·실시간 종목명, 워커 실행 기록·응답 없음·오류 마스킹·점검·설정, `/api/admin/ops` 401/403/200 (가짜 데이터, KIS·DART 실 응답 아님) |
 | `test_api.py` | 헬스체크, 인증 필요, 제공처 마스킹·미설정 테스트, 작업 등록·중복·취소·재실행, 권한 기본값·검증, 스케줄 검증, 기타 조회 |
 
 ## 4. 요구사항 17장 완료 기준 대비 (v0.1)

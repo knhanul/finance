@@ -6,6 +6,19 @@ from app.services.radar_math import detect
 
 DEFAULT={'volume':40,'momentum':25,'breakout':20,'vwap':15}
 KEYS=tuple(DEFAULT)
+# 같은 종목·관측이 매분 반복 기록되면 겹치는 구간이 여러 번 평가돼 성적이 부풀려진다.
+# 가장 긴 평가 구간(30분) 동안은 첫 신호만 평가한다.
+EPISODE_MINUTES=30
+
+
+def episodes(rows, key, at, minutes=EPISODE_MINUTES):
+    """key 별로 시간순 첫 행과, 직전에 채택한 행에서 minutes 이상 지난 행만 남긴다(기록은 지우지 않음)."""
+    last={}; out=[]
+    for r in sorted(rows,key=at):
+        k=key(r); t=at(r)
+        if k in last and t-last[k]<timedelta(minutes=minutes): continue
+        last[k]=t; out.append(r)
+    return out
 
 def weighted(parts, weights, relative=None):
     if set(weights)!=set(KEYS) or any(not isfinite(v) or v<0 for v in weights.values()) or sum(weights.values())<=0:

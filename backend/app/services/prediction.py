@@ -7,7 +7,7 @@ from sqlalchemy import select, func, tuple_, text
 from sqlalchemy.dialects.postgresql import insert
 from app.core.timeutil import KST
 from app.db.models import (MarketIndexDaily, SystemSetting, RadarBar, RadarSignal, RadarResult, Stock, StockPriceDaily, MarketCalendar, OutlookSnapshot, PredictionObservation, PredictionRun)
-from app.services.prediction_math import DEFAULT, weighted, replay, metrics, learn, net
+from app.services.prediction_math import DEFAULT, EPISODE_MINUTES, episodes, weighted, replay, metrics, learn, net
 from app.services.outlook import allowed, DS_PRICES
 
 DS='kis/domestic_quotes'
@@ -29,13 +29,18 @@ def record_rotation(db, now, rotation):
     if not allowed(db,DS): return
     ids=rotation.get('_stock_ids',{})
     at=now.replace(second=0,microsecond=0)
+
+    def recent(kind,key):
+        # 같은 관측은 평가 구간(30분)에 한 번만 기록한다(매분 중복 관측 방지).
+        return db.scalar(select(PredictionObservation.at).where(PredictionObservation.kind==kind,PredictionObservation.key==key,PredictionObservation.at>at-timedelta(minutes=EPISODE_MINUTES),PredictionObservation.at<=at).limit(1)) is not None
     for x in rotation['leaders']:
-        if x['code'] not in ids: continue
+        if x['code'] not in ids or recent('leader',x['code']): continue
         db.execute(insert(PredictionObservation).values(kind='leader',at=at,key=x['code'],payload={'ids':[ids[x['code']]],'codes':[x['code']],'version':'rotation-v1','data':x}).on_conflict_do_nothing())
     for x in rotation['rotation']:
         codes=x.get('observed_codes',[])
         if x['state']!='expanding' or not codes or any(c not in ids for c in codes): continue
         key=sha256(x['name'].encode()).hexdigest()[:32]
+        if recent('theme_rotation',key): continue
         db.execute(insert(PredictionObservation).values(kind='theme_rotation',at=at,key=key,payload={'ids':[ids[c] for c in codes],'codes':codes,'version':'rotation-v1','data':x}).on_conflict_do_nothing())
 
 
@@ -113,9 +118,13 @@ def report(db,now,scope=None):
     output=daily_report(db,now,scope)
     if allowed(db,DS,*([scope] if scope else [])):
         buckets=defaultdict(list)
-        for s,r in db.execute(select(RadarSignal,RadarResult).join(RadarResult,RadarResult.signal_id==RadarSignal.id).where(RadarSignal.at>=now-timedelta(days=90))):
-            buckets['radar',s.version,r.horizon].append({'net':r.net_return if r.status=='evaluated' else None})
+        # 겹치는 구간의 반복 신호·관측은 첫 건만 평가한다(이전에 쌓인 기록 포함, 삭제 없음).
+        sigs=db.execute(select(RadarSignal,RadarResult).join(RadarResult,RadarResult.signal_id==RadarSignal.id).where(RadarSignal.at>=now-timedelta(days=90))).all()
+        kept={s.id for s,_ in episodes({s.id:(s,None) for s,_ in sigs}.values(),key=lambda x:(x[0].stock_id,x[0].version),at=lambda x:x[0].at)}
+        for s,r in sigs:
+            if s.id in kept: buckets['radar',s.version,r.horizon].append({'net':r.net_return if r.status=='evaluated' else None})
         observations=list(db.scalars(select(PredictionObservation).where(PredictionObservation.at>=now-timedelta(days=30)).order_by(PredictionObservation.at.desc()).limit(5000)))
+        observations=episodes(observations,key=lambda o:(o.kind,o.key),at=lambda o:o.at)
         pairs=set()
         for obs in observations:
             at=obs.at.astimezone(KST).replace(second=0,microsecond=0)+timedelta(minutes=1)

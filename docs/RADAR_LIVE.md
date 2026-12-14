@@ -5,10 +5,10 @@
 ## 배포
 기존 .env 및 DB/NAS 백업을 유지하고 새 소스로 교체. `.env.example`의 신규 변수만 기존 .env에 추가한다. Docker compose up -d --build; migrate 서비스가 0017까지 성공했는지 확인하고 `docker compose logs -f radar-live` 확인. 모든 신규 수집/전송은 기본 꺼짐.
 
-- RADAR_WS_ENABLED=true: KIS WebSocket 체결(H0STCNT0)/호가(H0STASP0) 구독. KRX 정규장 및 달력 확인, 5초마다 최신 스냅샷 저장, 5분 세션 재구독 후 60초 대기. 연속 원본 틱 보존이 아니며 중간 수신 공백이 존재한다. 실제 계정의 구독 한도와 약관 확인 필요.
+- RADAR_WS_ENABLED=true: KIS WebSocket 체결(H0STCNT0)/호가(H0STASP0) 구독. KRX 정규장 및 달력 확인, 5초마다 최신 스냅샷 저장, 5분 세션을 정상 종료하면 1초 뒤 재연결(접속 실패·오류일 때만 60초 대기), 접속키는 `RADAR_WS_APPROVAL_TTL_HOURS`(기본 12시간) 동안 재사용. 연속 원본 틱 보존이 아니며 중간 수신 공백이 존재한다. 실제 계정의 구독 한도와 약관 확인 필요.
 - RADAR_WS_MAX_CODES=10: 최대 20종목(2개 TR/종목). 기존 수동 종목 우선, 실시간 순위 후보, 기존 관찰군 순서.
 - RADAR_LIVE_DISCOVERY=true: 실전 계정에 한해 첫 페이지 거래금액 순위에서 후보 선정. 전체 종목 실시간 감시는 아님. 기존 REST 관찰군과 별도.
-- RADAR_LIVE_ESTIMATES=true: 실전 계정, 최대 5개 종목의 장중 외국인/기관 추정 집계 output2를 별도 최신 스냅샷으로 보관. 확정 순매수 아님. 스키마 및 실 응답 확인 전 해석/화면 노출/예측 반영하지 않음.
+- RADAR_LIVE_ESTIMATES=true: 실전 계정, 최대 5개 종목의 장중 외국인/기관 추정 집계 output2를 별도 최신 스냅샷으로 보관. 확정 순매수 아님. 화면 표시는 `RADAR_LIVE_ESTIMATES_PUBLIC=true`와 kis/investor_flows 공개 웹 허용이 모두 있을 때만(10분 이내 값, ‘장중 추정(확정 아님)’ 표기). 필드명(frgn_fake_ntby_qty·orgn_fake_ntby_qty·sum_fake_ntby_qty)은 KIS 문서 기준이며 실 응답 미확인 — 확인 전에는 켜지 않는다. 예측 반영 없음.
 - RADAR_LIVE_TELEGRAM=true: 기존 금융 전용 봇, 회원의 텔레그램 alerts 동의 및 관심 종목 교집합에 한해 관찰 알림. 회원별 15분 구간 1회 발송 시도. 실패 자동 재전송 없음. 전송 전 claim 저장으로 재시작 중복 방지, 실패/중단 시 누락 가능.
 
 ## 권한 및 보안
