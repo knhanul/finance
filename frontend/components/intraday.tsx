@@ -18,7 +18,7 @@ type SummaryResp = Blocked | Unavailable | {
   blocked: false; available: true; source: string; trade_date: string; as_of: string; universe_count: number; stocks: number;
   note: string; top_gainers: IntradayItem[]; top_losers: IntradayItem[]; top_volume: IntradayItem[];
   breadth: { up: number; down: number; flat: number };
-  computed_at?: string; age_seconds?: number; stale?: boolean;
+  computed_at?: string; age_seconds?: number; stale?: boolean; rank_ready?: number;
 };
 type Bar = { ts: number; time: string; open: number; high: number; low: number; close: number; volume: number };
 type BarsResp = Blocked | (Unavailable & { code?: string }) | {
@@ -66,6 +66,7 @@ export function IntradayMarketSection() {
         <>
           <p className="mb-4 text-sm">
             수집 종목 {d.stocks}종목 중 상승 <span className="text-up">{d.breadth.up}</span> · 하락 <span className="text-down">{d.breadth.down}</span> · 보합 {d.breadth.flat}
+            {d.rank_ready != null && d.rank_ready < d.stocks && <span className="text-xs text-muted"> (등락률은 전 거래일 분봉이 수집된 {d.rank_ready}종목 기준, 나머지는 수집 진행 중)</span>}
           </p>
           <div className="grid gap-8 md:grid-cols-3 [&>*]:min-w-0">
             <Rows title="상승률 상위" rows={d.top_gainers} metric="change" />

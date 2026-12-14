@@ -90,3 +90,17 @@ def test_save_read_stale_and_error(sf, fake):  # noqa: F811
         from app.db.models import IntradaySnapshot
 
         assert db.scalar(select(func.count()).select_from(IntradaySnapshot)) == 1
+
+
+def test_missing_prev_close_retried_only_every_5_minutes(fake):  # noqa: F811
+    first = snap.compute_snapshot(_settings(), now_ts=_ts(KST0, 16, 0))
+    for v in first["state"]["s"].values():
+        v[0] = None  # 전 거래일 분봉이 아직 없는 종목처럼
+    def n_prev_queries(now_ts):
+        before = sum(len(c.executed) for c in fake)
+        snap.compute_snapshot(_settings(), first["state"], now_ts=now_ts)
+        return [q for c in fake for q in c.executed][before:]
+    skipped = n_prev_queries(_ts(KST0, 16, 1))
+    retried = n_prev_queries(_ts(KST0, 16, 5))
+    pc_q = lambda qs: [q for q in qs if q.startswith("(SELECT") and "ts<=%s" in q]  # noqa: E731
+    assert pc_q(skipped) == [] and len(pc_q(retried)) >= 1

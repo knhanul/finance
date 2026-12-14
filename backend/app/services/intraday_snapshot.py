@@ -157,7 +157,9 @@ def compute_snapshot(settings: Settings, prev_state: dict | None = None, *, now_
     deadline = time.monotonic() + static_budget
     reg_end = d0 + it.REGULAR_CLOSE_BAR
     if p0 is not None:
-        need = [s for s in day_syms if state[s][0] is None]
+        # 전 거래일 분봉이 아직 백필되지 않은 종목은 5분에 한 번만 다시 찾는다(NAS 부담 완화)
+        retry_missing = not old or (now_ts // 60) % 5 == 0
+        need = [s for s in day_syms if state[s][0] is None and (retry_missing or s not in old)]
         rows, _ = _run_parallel(st, _chunks(need, SEEK_CHUNK), _seek(REG_SQL, p0, p0 + it.REGULAR_CLOSE_BAR),
                                 workers, deadline)
         for s, _ts, px in rows:
@@ -205,6 +207,7 @@ def compute_snapshot(settings: Settings, prev_state: dict | None = None, *, now_
                     "flat": sum(1 for x in ranked if x["change_rate"] == 0)},
         "ranked": len(ranked),
     }
+    payload["rank_ready"] = len(ranked)
     return {"payload": payload, "state": {"trade_date": trade_date, "s": state}, "trade_date": trade_date,
             "as_of_ts": as_of_ts, "elapsed_ms": round((time.perf_counter() - t0) * 1000)}
 
