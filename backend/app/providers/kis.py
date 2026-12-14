@@ -242,7 +242,7 @@ class KisProvider(BaseProvider):
         res = self.get('/uapi/domestic-stock/v1/quotations/inquire-time-itemchartprice',
                        'FHKST03010200', {'FID_COND_MRKT_DIV_CODE': 'J',
                        'FID_INPUT_ISCD': short_code, 'FID_INPUT_HOUR_1': hour,
-                       'FID_PW_DATA_INCU_YN': 'N'}, use_cache=False)
+                       'FID_PW_DATA_INCU_YN': 'N', 'FID_ETC_CLS_CODE': ''}, use_cache=False)
         return res.body.get('output2') or []
 
     def get_daily_prices(
