@@ -34,6 +34,7 @@ from app.services import hidden as hidden_svc
 from app.services import intraday as intraday_svc
 from app.services import intraday_story as live
 from app.services import leaders as leader_svc
+from app.services import live_market as live_mkt
 from app.services import theme_scores as theme_svc
 from app.services.business_reports import DS_DOCUMENT
 from app.services.flows import DS_FLOWS
@@ -150,18 +151,56 @@ def home(db: Session = Depends(get_db)) -> dict:
     d = _latest_summary_date(db)
     daily = _daily_family(db)[:1]
     markets: dict[str, Any] = {}
-    if d:
+    market_live = None
+    basis = _live_basis(db)
+    if basis and (d is None or basis["trade_date"] > d):
+        # 장중·장 마감 직후: 토스 1분봉 스냅샷으로 같은 지표를 다시 계산(확정 시세가 들어오면 확정으로 돌아감)
+        index_hidden = bool(blocked(db, [DS_INDEX], "public_web"))
+        for m, metrics in live_mkt.live_market_metrics(db, basis).items():
+            markets[m] = live_mkt.market_public(metrics, index_hidden=index_hidden, basis=basis)
+        if markets:
+            market_live = {"trade_date": basis["trade_date"], "state": basis["state"], "label": basis["label"],
+                           "as_of": basis["as_of"], "confirmed_date": d, "notes": live_mkt.LIVE_NOTES}
+    if not markets and d:
         for m in ("KOSPI", "KOSDAQ"):
             row = db.get(MarketSummary, (d, m))
             if row:
                 markets[m] = _market_public(db, row)
     return {
         "trade_date": d,
+        "market_live": market_live,
         "daily_story": _story_public(daily[0]) if daily else None,
         "stories": [_story_public(s) for s in _visible_stories(db, None, 6, exclude=live.LIVE_TYPES)],
         "markets": markets,
         "macro": _macro_public(db, d),
     }
+
+
+def _live_basis(db: Session) -> dict[str, Any] | None:
+    """장중 현재가 계산에 쓸 스냅샷. 분봉·일봉 시세 공개 권한이 둘 다 있어야 한다."""
+    from app.core.timeutil import now_kst
+
+    if blocked(db, [intraday_svc.DS_MINUTE, DS_PRICES], "public_web"):
+        return None
+    return live_mkt.live_basis(db, now_kst())
+
+
+@router.get("/live/leaders")
+def live_leaders_public(period: int = Query(20, ge=1, le=120), db: Session = Depends(get_db)) -> dict:
+    """현재 시장 주도주의 장중 현재가 버전. 쓸 수 없으면 available=false(화면은 확정 순위를 보여 줌)."""
+    d = leader_svc.latest_leader_date(db, period)
+    if d is None:
+        return {"blocked": False, "available": False, "period": period}
+    _run, b = _leader_gate(db, d, period)
+    if b:
+        return b
+    basis = _live_basis(db)
+    out = live_mkt.live_leaders(db, basis, period) if basis else None
+    if out is None:
+        return {"blocked": False, "available": False, "period": period}
+    if blocked(db, [DS_INDEX], "public_web"):
+        out = {**out, "benchmarks": None}
+    return {"blocked": False} | out
 
 
 @router.get("/stories")

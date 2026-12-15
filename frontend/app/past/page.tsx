@@ -8,20 +8,24 @@ import { AsOfNote, isBehind, useMarketSession } from "@/components/session";
 import { LIVE_NOTE, StoryBasis } from "@/components/story-basis";
 import { BlockedNote, Change, Empty, H2, PublicShell } from "@/components/public";
 import { TempBar } from "@/components/theme-charts";
-import { fmtAsOf, fmtPeriod, type Home, kstDate, type LeadersResp, num, publicApi, type ThemesResp } from "@/lib/public";
+import { fmtAsOf, fmtPeriod, type Home, kstDate, type LeadersResp, type LiveLeadersResp, num, publicApi, type ThemesResp } from "@/lib/public";
 
 export default function HomePage() {
   const [data, setData] = useState<Home | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [leaders, setLeaders] = useState<LeadersResp | null>(null);
   const [themes, setThemes] = useState<ThemesResp | null>(null);
+  const [liveLeaders, setLiveLeaders] = useState<LiveLeadersResp | null>(null);
   useEffect(() => {
     publicApi<Home>("/api/public/home").then(setData).catch((e) => setError(e.message));
     publicApi<LeadersResp>("/api/public/leaders?period=20").then(setLeaders).catch(() => setLeaders(null));
     publicApi<ThemesResp>("/api/public/themes").then(setThemes).catch(() => setThemes(null));
+    // 장중·장 마감 직후에는 오늘 현재가로 다시 계산한 순위(없으면 확정 순위)
+    publicApi<LiveLeadersResp>("/api/public/live/leaders?period=20").then(setLiveLeaders).catch(() => setLiveLeaders(null));
   }, []);
   const session = useMarketSession();
   const lead = leaders && !leaders.blocked && leaders.available ? leaders : null;
+  const liveLead = liveLeaders && !liveLeaders.blocked && liveLeaders.available ? liveLeaders : null;
   // 확정 일봉이 현재 거래일보다 늦으면(장중·장 마감 직후) 오늘 장중 분봉 집계를 먼저 보여준다.
   const showToday = !!session && !session.confirmed_is_current;
   const todayTitle = session?.phase === "open" ? "오늘 장중 시장 (토스 분봉)" : session?.current_trade_date === session?.today ? "오늘 장 마감 시장 (토스 분봉)" : "최근 거래일 시장 (토스 분봉)";
@@ -72,8 +76,15 @@ export default function HomePage() {
           {showToday && <IntradayMarketSection title={todayTitle} limit={3} className="" />}
 
           <section>
-            <H2 aside={data.trade_date ? `${data.trade_date} 종가 기준` : undefined}>시장 기상도</H2>
-            <AsOfNote date={data.trade_date} />
+            <H2 aside={data.market_live ? `${data.market_live.trade_date} ${data.market_live.label}` : data.trade_date ? `${data.trade_date} 종가 기준` : undefined}>시장 기상도</H2>
+            {data.market_live ? (
+              <p className="mb-3 text-xs leading-5 text-muted">
+                토스 1분봉 현재가로 계산한 잠정 수치입니다(거래대금은 NXT 포함 추정). 확정 시세가 들어오면 확정 기준으로 바뀝니다
+                {data.market_live.confirmed_date ? ` · 최근 확정 ${data.market_live.confirmed_date}` : ""}.
+              </p>
+            ) : (
+              <AsOfNote date={data.trade_date} />
+            )}
             {Object.keys(data.markets).length === 0 ? (
               <Empty>아직 계산된 시장 분석이 없습니다.</Empty>
             ) : (
@@ -89,8 +100,27 @@ export default function HomePage() {
           </section>
 
           <section>
-            <H2 aside={lead ? `${lead.trade_date} · 20거래일 기준` : undefined}>현재 시장 주도주</H2>
-            {leaders?.blocked ? <BlockedNote message={leaders.message} datasets={leaders.datasets} /> : !lead ? (
+            <H2 aside={liveLead ? `${liveLead.trade_date} ${liveLead.live.label} · 20거래일 기준` : lead ? `${lead.trade_date} · 20거래일 기준` : undefined}>현재 시장 주도주</H2>
+            {liveLead ? (
+              <>
+                <ol className="grid gap-x-8 sm:grid-cols-2 [&>*]:min-w-0" style={{ fontVariantNumeric: "tabular-nums" }}>
+                  {liveLead.items.slice(0, 6).map((it) => (
+                    <li key={it.code} className="flex items-baseline gap-3 border-b border-line/60 py-2 text-sm">
+                      <span className="w-5 font-semibold">{it.rank_all}</span>
+                      <Link href={`/leaders/${it.code}`} className="min-w-0 flex-1 truncate hover:underline">{it.name}
+                        <span className="ml-1 text-[11px] text-muted">
+                          {it.confirmed_rank ? `확정 ${it.confirmed_rank}위` : "확정 순위 밖"}
+                        </span></Link>
+                      <span className="text-xs text-muted">시장 대비</span> <Change value={it.relative_pp} unit="%p" />
+                    </li>
+                  ))}
+                </ol>
+                <p className="mt-2 text-xs leading-5 text-muted">
+                  직전 20거래일 확정 시세에 오늘 현재가를 이어 붙여 계산한 잠정 순위입니다. 「확정 N위」는 {liveLead.confirmed_date} 확정 순위입니다.
+                </p>
+                <p className="mt-3 text-right text-sm"><Link href="/leaders" className="border-b border-ink">확정 주도주 순위와 변화 →</Link></p>
+              </>
+            ) : leaders?.blocked ? <BlockedNote message={leaders.message} datasets={leaders.datasets} /> : !lead ? (
               <Empty>아직 계산된 주도주 순위가 없습니다.</Empty>
             ) : (
               <>

@@ -74,6 +74,8 @@ export type MarketMetrics = {
   trading_value: {
     total: number; total_display: string | null; prev_day_display: string | null; vs_prev_day_pct: number | null;
     avg_20d_display: string | null; vs_avg_20d_ratio: number | null; avg_days_used: number;
+    /** 장중 현재가 버전: 분봉 추정 거래대금, 지금까지 20일 평균의 몇 %인지 */
+    estimated?: boolean; so_far_vs_avg_20d_pct?: number | null;
   };
   size: { large_cap_change: number | null; small_mid_avg_change: number | null; spread_pp: number | null; definition: string };
   index_contributors: {
@@ -168,12 +170,30 @@ export function fmtKrw(won: number | null | undefined): string {
 
 export type MarketPublic =
   | Blocked
-  | { blocked: false; metrics: MarketMetrics; states: { code: string; label: string }[]; index_hidden: boolean; computed_at: string };
+  | {
+      blocked: false; metrics: MarketMetrics; states: { code: string; label: string }[]; index_hidden: boolean; computed_at: string;
+      live?: LiveBasis & { notes: string[] };
+    };
+
+/** 장중·장 마감 잠정 기준(토스 1분봉 스냅샷). label: "11:02 기준 장중" | "장 마감 잠정" */
+export type LiveBasis = { state: "intraday" | "close"; label: string; as_of: string | null };
+
+export type LiveLeadersResp =
+  | Blocked
+  | { blocked: false; available: false; period: number }
+  | {
+      blocked: false; available: true; live: LiveBasis; trade_date: string; confirmed_date: string; period: number;
+      gap_dates: string[]; top_n: number; notes: string[];
+      items: { code: string; name: string; market: string; rank_all: number; score: number | null; relative_pp: number | null;
+        stock_return_pct: number | null; labels: string[]; confirmed_rank: number | null }[];
+    };
 
 export type MacroItem = { name: string; period: string; value: number; unit: string | null; prev_period?: string | null; prev_value?: number | null; change?: number | null };
 
 export type Home = {
   trade_date: string | null;
+  /** 시장 기상도를 장중 현재가로 계산했을 때만 있음(없으면 확정 데이터) */
+  market_live: (LiveBasis & { trade_date: string; confirmed_date: string | null; notes: string[] }) | null;
   daily_story: StoryCard | null;
   stories: StoryCard[];
   markets: Record<string, MarketPublic>;

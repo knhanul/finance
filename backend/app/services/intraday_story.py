@@ -142,7 +142,7 @@ def _market(rs: list[dict[str, Any]]) -> dict[str, Any]:
             "definition": f"추정 시가총액 상위 {LARGE_CAP_COUNT}종목(가중) vs 나머지(단순 평균)",
         },
         "trading_value_est": {
-            "total_display": fmt_krw(tv),
+            "total": tv, "total_display": fmt_krw(tv),
             "top10_share_pct": _r(top10_tv / tv * 100) if tv else None,
             "note": "분봉 거래량 × 현재가 추정(NXT 포함)",
         },

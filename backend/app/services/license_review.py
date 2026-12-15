@@ -50,8 +50,10 @@ FEATURES: list[dict[str, Any]] = [
     _f("outlook", "장전·다음 거래일 전망", "공개 화면", W, routes=["/outlook"], required=[PRICES], optional=[DISCLOSURE, NEWS, DOCUMENT], note="전망에는 개인 이용·가공·장기 저장·공개 권한 모두 allowed 필요. 공시·뉴스는 개별 공개"),
     _f("prediction", "예측 성적표", "공개 화면", W, routes=["/prediction"], optional=[INDEX, PRICES, DOCUMENT], note="데이터셋별 개인 이용·가공·장기 저장·공개 권한 모두 allowed 필요"),
     # ── 공개 화면 ──
-    _f("home", "오늘의 금융(홈)", "공개 화면", W, routes=["/home"], required=[PRICES], optional=[INDEX, MACRO],
-       note="오늘의 이야기는 이야기마다 저장된 데이터셋으로 다시 확인"),
+    _f("home", "오늘의 금융(홈)", "공개 화면", W, routes=["/home"], required=[PRICES],
+       optional=[INDEX, MACRO, TOSS_MINUTE],
+       note="오늘의 이야기는 이야기마다 저장된 데이터셋으로 다시 확인. "
+            "시장 기상도는 토스 1분봉 공개 권한이 있으면 장중 현재가"),
     _f("stories", "금융 이야기", "공개 화면", W, routes=["/stories", "/stories/{story_id}"],
        note="이야기마다 근거 데이터셋 전부의 공개 권한이 있어야 보임(권한 철회 시 즉시 숨김)"),
     _f("market", "시장의 흐름", "공개 화면", W, routes=["/market"], required=[PRICES], optional=[INDEX, FLOWS]),
@@ -61,6 +63,9 @@ FEATURES: list[dict[str, Any]] = [
     _f("macro", "경제 이야기", "공개 화면", W, routes=["/macro"], required=[MACRO]),
     _f("leaders", "시장 주도주", "공개 화면", W, routes=["/leaders", "/leaders/{code}"], required=[PRICES],
        if_used=[INDEX, FLOWS], note="계산에 쓴 데이터셋 전부 필요(파생 점수)"),
+    _f("live_leaders", "시장 주도주(장중 현재가)", "공개 화면", W, routes=["/live/leaders"],
+       required=[PRICES, TOSS_MINUTE], if_used=[INDEX, FLOWS],
+       note="확정 주도주 계산을 토스 1분봉 현재가로 메모리에서 다시 돌린 잠정 순위(저장 안 함)"),
     _f("flows", "돈의 흐름", "공개 화면", W, routes=["/flows"], required=[FLOWS]),
     _f("intraday", "장중 분봉(토스)", "공개 화면", W, routes=["/intraday/summary", "/intraday/bars/{code}"],
        required=[TOSS_MINUTE], note="nuni-trade 가 NAS 에 적재한 토스 1분봉을 읽기 전용으로 사용"),
