@@ -372,6 +372,8 @@ def test_full_flow_validate_publish_and_public_gating(client, mdb):
 def test_held_story_edit_revalidates_and_override_publish(client, mdb):
     _set_license(mdb, "ai_transfer", "allowed")
     _set_license(mdb, "public_web", "allowed")
+    # 「검증에 걸린 이야기 보류」를 켠 경우의 동작(기본은 꺼짐: test_v18_publish_with_caution)
+    client.put("/api/admin/ai/settings", json={"hold_failed_stories": True}, headers=client.admin)
     job = client.post("/api/admin/ai/jobs", json={"job_type": "market-summary"}, headers=client.admin).json()
     nxt = client.get("/api/ai-worker/jobs/next", headers=client.worker).json()
     body = _good_response(nxt["job"]["request"])

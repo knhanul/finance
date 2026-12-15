@@ -69,10 +69,10 @@ export default function StoryAdmin() {
         <div className="flex flex-wrap items-center gap-2">
           {["draft", "held", "unpublished"].includes(s.status) && (
             <>
-              {!s.validation_passed && (
-                <input className="w-80 rounded border border-line px-2 py-1 text-sm" placeholder="검증 실패 콘텐츠를 게시하는 사유(필수)" value={reason} onChange={(e) => setReason(e.target.value)} />
+              {s.status === "held" && (
+                <input className="w-80 rounded border border-line px-2 py-1 text-sm" placeholder="보류된 콘텐츠를 게시하는 사유(필수)" value={reason} onChange={(e) => setReason(e.target.value)} />
               )}
-              <Button variant="primary" disabled={!s.publishable || (!s.validation_passed && !reason.trim())}
+              <Button variant="primary" disabled={!s.publishable || (s.status === "held" && !reason.trim())}
                 onClick={() => run(() => api(`/api/admin/stories/${s.id}/publish`, { method: "POST", body: JSON.stringify({ override_reason: reason || null }) }), "게시했습니다")}>게시</Button>
             </>
           )}

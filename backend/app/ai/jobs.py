@@ -36,16 +36,22 @@ DEFAULT_AI_SETTINGS: dict[str, Any] = {
     "daily_limit": 20,        # 하루 lease 수(=AI 호출 수) 상한
     "hourly_limit": 6,
     "lease_seconds": 900,
-    "auto_publish": False,    # 검증 통과 + 공개 권한 확인 시 자동 발행
+    "auto_publish": False,    # 공개 권한 확인 시 자동 발행(보류된 콘텐츠는 제외)
+    # 검증에 걸린 콘텐츠를 보류할지. 끄면(기본) 투자 권유·지시문 흔적만 보류하고, 나머지는 그대로 두되
+    # 공개 화면 이야기 아래에 「주의」로 표시한다. 전망(outlook-pre/post)은 이 설정과 관계없이 늘 보류
+    "hold_failed_stories": False,
     # 장중·장 마감 이야기(토스 1분봉, 하루 최대 4회 추가 AI 호출). 끄면 작업을 만들지 않는다
     "intraday_stories": True,
-    # 장중·장 마감 이야기는 시간이 지나면 의미가 없으므로 검증 통과 + 공개 권한 확인 시 바로 발행(기본 켬)
+    # 장중·장 마감 이야기는 시간이 지나면 의미가 없으므로 공개 권한 확인 시 바로 발행(기본 켬, 보류 제외)
     "intraday_auto_publish": True,
     # Worker 가 보고하는 ai_provider 값 중 허용 목록. 목록 밖(예: 승인 안 된 유료 API) 결과는 거부한다.
     "allowed_ai_providers": ["openclaw"],
     "model_note": "OpenClaw(MacBook) → Grok 구독. 자동화 이용 범위·한도는 사용자 확인 필요",
 }
 ACTIVE = ("queued", "leased")
+# 설정과 관계없이 늘 보류하는 검증 항목(공개되면 곤란한 것)
+ALWAYS_HOLD_CODES = frozenset({"forbidden_expression", "prompt_injection_trace"})
+STRICT_TYPES = ("outlook-pre", "outlook-post")
 INTRADAY_TTL = timedelta(minutes=90)
 
 
@@ -70,7 +76,8 @@ def update_ai_settings(session: Session, changes: dict[str, Any]) -> dict[str, A
             raise ValueError(f"{k} 는 0 이상의 정수")
         if k == "lease_seconds" and v < 60:
             raise ValueError("lease_seconds 는 60 이상")
-        if k in ("paused", "auto_publish", "intraday_stories", "intraday_auto_publish") and not isinstance(v, bool):
+        if k in ("paused", "auto_publish", "intraday_stories", "intraday_auto_publish", "hold_failed_stories") \
+                and not isinstance(v, bool):
             raise ValueError(f"{k} 는 true/false")
         if k == "allowed_ai_providers" and (not isinstance(v, list) or not all(isinstance(x, str) for x in v)):
             raise ValueError("allowed_ai_providers 는 문자열 목록")
@@ -281,11 +288,11 @@ def submit_result(session: Session, job_id: int, worker: str, raw_text: str, *, 
             applied = handler.apply(session, job, cleaned)
             _log(session, job, "applied", **applied)
         else:
-            story = _create_story(session, job, resp, validation)
+            story = _create_story(session, job, resp, validation, cfg)
             live = job.job_type in ("intraday-story", "close-story")
             auto = cfg["intraday_auto_publish"] if live else cfg["auto_publish"]
-            if (job.job_type not in ("radar-outlook", "outlook-pre", "outlook-post") and validation["passed"] and auto
-                    and not blocked(session, story.license_scope, "public_web")):
+            if (job.job_type not in ("radar-outlook", "outlook-pre", "outlook-post") and story.status == "draft"
+                    and auto and not blocked(session, story.license_scope, "public_web")):
                 _set_status(session, story, "published", "system:auto_publish")
     session.commit()
     return {"job_status": job.status, "response_id": resp.id, "story_id": story.id if story else None,
@@ -337,14 +344,25 @@ BODY_FIELDS = ("confirmed_facts", "interpretations", "possible_causes", "uncerta
                "related_stocks", "related_themes")
 
 
-def _create_story(session: Session, job: AiJob, resp: AiResponse, validation: dict[str, Any]) -> AiStory:
+def should_hold(story_type: str, validation: dict[str, Any] | None, cfg: dict[str, Any]) -> bool:
+    """검증에 걸린 콘텐츠를 보류할지. 통과면 보류 안 함. 전망·「검증 실패 보류」 설정·투자 권유/지시문 흔적은 보류."""
+    if not validation or validation.get("passed"):
+        return False
+    if story_type in STRICT_TYPES or cfg.get("hold_failed_stories"):
+        return True
+    return any(e.get("code") in ALWAYS_HOLD_CODES for e in validation.get("errors") or [])
+
+
+def _create_story(session: Session, job: AiJob, resp: AiResponse, validation: dict[str, Any],
+                  cfg: dict[str, Any] | None = None) -> AiStory:
     p = resp.parsed_json or {}
+    held = should_hold(job.job_type, validation, cfg if cfg is not None else get_ai_settings(session))
     others = json.dumps({k: p.get(k) for k in ("title", "subtitle", "summary", *BODY_FIELDS)}, ensure_ascii=False)
     story = AiStory(job_id=job.id, response_id=resp.id, story_type=job.job_type, title=p.get("title") or "(제목 없음)",
                     subtitle=p.get("subtitle"), summary=p.get("summary"),
                     story=with_disclaimer(p.get("story"), others=others),
                     body={k: p.get(k) or [] for k in BODY_FIELDS}, data_as_of=job.data_as_of,
-                    confidence=p.get("confidence"), status="draft" if validation["passed"] else "held",
+                    confidence=p.get("confidence"), status="held" if held else "draft",
                     validation_passed=validation["passed"], license_scope=list(job.license_scope))
     for s in job.request_json.get("sources", []):
         story.sources.append(AiStorySource(source_key=s["id"], source_type="provider", ref=s.get("ref"),
@@ -361,7 +379,7 @@ def _create_story(session: Session, job: AiJob, resp: AiResponse, validation: di
                                                verified=False))
     session.add(story)
     session.flush()
-    session.add(AiStoryEvent(story_id=story.id, action="created" if validation["passed"] else "held",
+    session.add(AiStoryEvent(story_id=story.id, action="held" if held else "created",
                              actor="system", detail={"errors": validation["errors"][:20]}))
     return story
 
@@ -376,7 +394,8 @@ def _set_status(session: Session, story: AiStory, status: str, actor: str, **det
 
 def publish(session: Session, story: AiStory, actor: str, *, override_reason: str | None = None) -> AiStory:
     """공개 권한(public_web)이 없는 데이터셋이 하나라도 있으면 거부(우회 불가).
-    검증 실패(held) 콘텐츠는 관리자가 사유를 남길 때만 발행할 수 있다."""
+    보류(held) 콘텐츠는 관리자가 사유를 남길 때만 발행할 수 있다. 보류되지 않은 검증 실패 콘텐츠는
+    그대로 발행하고 공개 화면에 「주의」를 표시한다."""
     if story.status == "published":
         return story
     if story.status == "rejected":
@@ -388,9 +407,9 @@ def publish(session: Session, story: AiStory, actor: str, *, override_reason: st
     blk = blocked(session, list(story.license_scope), "public_web")
     if blk:
         raise AiQueueError(str(LicenseBlockedError("public_web", blk)))
-    if not story.validation_passed:
+    if story.status == "held":
         if not (override_reason and override_reason.strip()):
-            raise AiQueueError("검증을 통과하지 못한 콘텐츠입니다. 수정 후 재검증하거나 발행 사유를 입력하세요")
+            raise AiQueueError("보류된 콘텐츠입니다. 수정 후 재검증하거나 발행 사유를 입력하세요")
         _set_status(session, story, "published", actor, override_reason=override_reason.strip())
     else:
         _set_status(session, story, "published", actor)
@@ -403,7 +422,8 @@ def change_status(session: Session, story: AiStory, status: str, actor: str, rea
                "draft": ("unpublished", "rejected")}
     if status not in allowed or story.status not in allowed[status]:
         raise AiQueueError(f"{story.status} → {status} 변경 불가")
-    if status == "draft" and not story.validation_passed:
+    if status == "draft" and should_hold(story.story_type, current_validation(session, story),
+                                         get_ai_settings(session)):
         status = "held"
     _set_status(session, story, status, actor, reason=reason)
     session.commit()
@@ -429,7 +449,7 @@ def _revalidate(session: Session, story: AiStory) -> dict[str, Any] | None:
                                       known_stock_codes=codes)
     story.validation_passed = validation["passed"]
     if story.status in ("draft", "held"):
-        story.status = "draft" if validation["passed"] else "held"
+        story.status = "held" if should_hold(story.story_type, validation, get_ai_settings(session)) else "draft"
     return validation
 
 
@@ -450,7 +470,7 @@ def edit_story(session: Session, story: AiStory, changes: dict[str, Any], actor:
 
 def revalidate_story(session: Session, story: AiStory, actor: str) -> dict[str, Any]:
     """본문을 고치지 않고 현재 검증 규칙으로 다시 검증한다(규칙 개선 후 보류 콘텐츠 재확인용).
-    통과하면 held → draft(게시 대기)로 바뀔 뿐 자동 게시하지 않는다."""
+    보류 대상이 아니면 held → draft(게시 대기)로 바뀔 뿐 자동 게시하지 않는다."""
     before = story.status
     validation = _revalidate(session, story)
     session.add(AiStoryEvent(story_id=story.id, action="revalidated", actor=actor,
@@ -465,6 +485,49 @@ def latest_validation(session: Session, story: AiStory) -> dict[str, Any] | None
                                                    AiStoryEvent.action.in_(("edited", "revalidated")))
                         .order_by(AiStoryEvent.id.desc()).limit(1))
     return (ev.detail or {}).get("revalidated") if ev else None
+
+
+def current_validation(session: Session, story: AiStory) -> dict[str, Any] | None:
+    """가장 최근 검증 결과(수정·재검증 이력 우선, 없으면 처음 AI 응답의 검증)."""
+    latest = latest_validation(session, story)
+    if latest is not None:
+        return latest
+    resp = session.get(AiResponse, story.response_id) if story.response_id else None
+    return resp.validation if resp else None
+
+
+# 공개 화면 「주의」 문구(검증 항목 코드 → 독자용 설명). 목록에 없는 코드는 일반 문구로 묶는다
+CAUTION_TEXT = {
+    "number_not_in_request": "일부 수치가 이야기에 쓴 원자료와 맞는지 자동 확인되지 않았습니다",
+    "data_as_of_mismatch": "이야기의 기준 시각이 원자료 기준 시각과 다르게 적혀 있습니다",
+    "unknown_stock_code": "확인되지 않은 종목코드가 들어 있습니다",
+    "unknown_source_id": "일부 사실 항목의 출처 표시가 맞지 않습니다",
+    "bad_fact_ref": "일부 해석이 가리키는 사실 항목이 맞지 않습니다",
+    "cause_without_evidence": "원인 설명 중 근거가 붙지 않은 부분이 있습니다",
+    "bad_evidence_url": "원인 설명의 근거 링크 형식이 올바르지 않습니다",
+    "speculation_in_fact": "사실로 적은 부분에 추측 표현이 섞여 있습니다",
+}
+CAUTION_DEFAULT = "자동 검증에서 확인이 필요한 부분이 있습니다"
+
+
+def caution_lines(validation: dict[str, Any] | None) -> list[str]:
+    """검증 실패 항목을 독자용 「주의」 문장으로(중복 제거, 수치는 최대 5개까지 함께 표시)."""
+    if not validation or validation.get("passed"):
+        return []
+    out: list[str] = []
+    numbers: list[str] = []
+    for e in validation.get("errors") or []:
+        line = CAUTION_TEXT.get(e.get("code"), CAUTION_DEFAULT)
+        if e.get("code") == "number_not_in_request":
+            for n in ((e.get("detail") or {}).get("numbers") or []):
+                if str(n) not in numbers:
+                    numbers.append(str(n))
+        if line not in out:
+            out.append(line)
+    if numbers:
+        i = out.index(CAUTION_TEXT["number_not_in_request"])
+        out[i] = f"{out[i]}({', '.join(numbers[:5])}{' 등' if len(numbers) > 5 else ''})"
+    return out or [CAUTION_DEFAULT]
 
 
 def mark_running_count(session: Session) -> dict[str, int]:

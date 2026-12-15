@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.ai.jobs import caution_lines, current_validation
 from app.ai.licenses import blocked
 from app.ai.requests import JOB_TYPE_LABELS
 from app.api.deps import get_db
@@ -50,7 +51,9 @@ def _blocked(datasets: list[str]) -> dict[str, Any]:
 def _story_public(s: AiStory, *, full: bool = False) -> dict[str, Any]:
     d = {"id": s.id, "story_type": s.story_type, "label": JOB_TYPE_LABELS.get(s.story_type, s.story_type),
          "title": s.title, "subtitle": s.subtitle, "summary": s.summary, "data_as_of": s.data_as_of,
-         "confidence": s.confidence, "published_at": s.published_at}
+         "confidence": s.confidence, "published_at": s.published_at,
+         # 자동 검증에 걸린 채 게시된 이야기: 화면 아래에 「주의」 표시(문장은 상세 caution)
+         "has_caution": not s.validation_passed}
     if s.story_type in live.DAILY_FAMILY:
         # 오늘의 금융 이야기 묶음: 기준·상태(장중 잠정 / 장 마감 잠정 / 확정)를 화면에 항상 표시
         d |= {"state": live.state_of(s.story_type), "basis_label": live.basis_label(s.story_type, s.data_as_of)}
@@ -173,7 +176,8 @@ def story(story_id: int, db: Session = Depends(get_db)) -> dict:
     s = db.get(AiStory, story_id)
     if s is None or s.status != "published" or not _story_visible(db,s):
         raise HTTPException(404, "공개된 이야기가 아닙니다")
-    return _story_public(s, full=True) | {"replaced_by": _replaced_by(db, s)}
+    caution = caution_lines(current_validation(db, s)) if not s.validation_passed else []
+    return _story_public(s, full=True) | {"replaced_by": _replaced_by(db, s), "caution": caution}
 
 
 @router.get("/market")

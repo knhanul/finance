@@ -80,6 +80,13 @@ export function StoryView() {
               <ul className="list-disc space-y-1 pl-5 text-sm leading-6">{b.watch_points!.map((x, i) => <li key={i}>{x}</li>)}</ul>
             </section>
           )}
+          {s.caution && s.caution.length > 0 && (
+            <section className="mt-10 rounded border border-warn/40 bg-warn/5 p-3 text-xs leading-5 text-warn">
+              <h2 className="mb-1 font-semibold">주의</h2>
+              <ul className="list-disc pl-5">{s.caution.map((x, i) => <li key={i}>{x}</li>)}</ul>
+              <p className="mt-1 text-muted">AI가 쓴 이야기를 자동 검증한 결과입니다. 해당 부분은 원자료로 한 번 더 확인해 주세요.</p>
+            </section>
+          )}
           <section className="mt-10 border-t border-line pt-4 text-xs text-muted">
             <h2 className="mb-1 font-semibold">데이터 출처</h2>
             <ul className="space-y-0.5">

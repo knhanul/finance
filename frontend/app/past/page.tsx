@@ -56,6 +56,7 @@ export default function HomePage() {
                 <p className="mt-4 text-xs text-muted">
                   데이터 기준 {fmtAsOf(data.daily_story.data_as_of)} ·{" "}
                   <Link href={`/stories/${data.daily_story.id}`} className="border-b border-ink text-ink">이야기 전체 읽기 →</Link>
+                  {data.daily_story.has_caution && <span className="ml-2 text-warn">· 자동 검증 주의 있음(본문 아래)</span>}
                 </p>
               </article>
             ) : (

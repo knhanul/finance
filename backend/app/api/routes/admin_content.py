@@ -85,6 +85,7 @@ class AiSettingsIn(BaseModel):
     auto_publish: bool | None = None
     intraday_stories: bool | None = None
     intraday_auto_publish: bool | None = None
+    hold_failed_stories: bool | None = None
     allowed_ai_providers: list[str] | None = None
     model_note: str | None = Field(default=None, max_length=500)
 

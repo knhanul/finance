@@ -99,7 +99,8 @@ def test_revalidate_held_story_after_rule_change(client, mdb):  # noqa: F811
     assert d["events"][-1]["action"] == "revalidated" and d["events"][-1]["detail"]["from"] == "held"
     assert d["validation"]["passed"] and d["status"] == "draft"
 
-    # 일괄 재검증: 진짜 지어낸 수치가 있는 보류 콘텐츠는 그대로 남는다
+    # 일괄 재검증: 「검증에 걸린 이야기 보류」를 켜 두면 진짜 지어낸 수치가 있는 보류 콘텐츠는 그대로 남는다
+    client.put("/api/admin/ai/settings", json={"hold_failed_stories": True}, headers=client.admin)
     with mdb() as s:
         st = s.get(AiStory, sid)
         st.status, st.validation_passed, st.summary = "held", False, "코스피가 9.99% 폭등했습니다."

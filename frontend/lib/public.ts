@@ -30,11 +30,15 @@ export type StoryCard = {
   state?: "intraday" | "close" | "confirmed" | null;
   /** 화면 표시용 기준·상태. 예: "11:00 기준 장중", "장 마감 잠정", "확정" */
   basis_label?: string | null;
+  /** 자동 검증에 걸린 채 게시된 이야기(본문 아래 「주의」 표시) */
+  has_caution?: boolean;
 };
 
 export type StoryFull = StoryCard & {
   /** 같은 날짜에 더 나중 기준(또는 확정) 이야기가 공개됐으면 그 이야기 */
   replaced_by?: { id: number; title: string; story_type: string; basis_label: string | null } | null;
+  /** 자동 검증에서 확인되지 않은 부분(독자용 문장). 없으면 빈 목록 */
+  caution?: string[];
   story: string | null;
   body: {
     confirmed_facts?: { text: string; source_ids: string[] }[];
