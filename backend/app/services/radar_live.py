@@ -5,7 +5,7 @@ from sqlalchemy import text, select
 from app.core.timeutil import now_kst
 from app.core.config import get_settings
 from app.db.session import _factory, get_engine
-from app.db.models import MarketCalendar, Stock, User, WatchlistItem, TelegramDelivery, DataLicense
+from app.db.models import MarketCalendar, Stock, User, WatchlistItem, TelegramDelivery, DataLicense, IntradaySnapshot
 from app.services.provider_runtime import build_provider, provider_enabled
 from app.services.radar import permitted, universe, DS
 from app.services.radar_live_math import parse_frame, pressure, parse_estimate
@@ -74,6 +74,30 @@ def last_snapshot_at(db, now):
     return db.scalar(text("SELECT max(at) FROM radar_live_latest WHERE at<=:now AND kind IN ('trade','quote')"),{'now':now})
 
 
+NAME_RANK={'listed':0,'unconfirmed':1}
+
+def stock_names(db, codes):
+    """종목코드 → 종목명. 상장 행을 먼저 쓰고, 없으면 다른 상태의 행, 그래도 없으면 장중 스냅샷(최신·직전 거래일)의 이름을 쓴다.
+    이전에는 상장(listed) 행만 찾아서, 마스터 상태가 다르면 실시간 카드에 종목코드만 보였다."""
+    codes=[c for c in dict.fromkeys(codes) if c]
+    if not codes: return {}
+    best={}
+    for code,name,status in db.execute(select(Stock.short_code,Stock.name,Stock.status).where(Stock.short_code.in_(codes))).all():
+        n=(name or '').strip()
+        if not n or n==code: continue
+        r=NAME_RANK.get(status,2)
+        if code not in best or r<best[code][0]: best[code]=(r,n)
+    out={c:n for c,(_,n) in best.items()}
+    if len(out)<len(codes):
+        for payload in db.scalars(select(IntradaySnapshot.payload).where(IntradaySnapshot.id.in_([1,2])).order_by(IntradaySnapshot.id)):
+            for key in ('top_volume','top_gainers','top_losers'):
+                for row in (payload or {}).get(key) or []:
+                    if not isinstance(row,dict): continue
+                    c=str(row.get('code') or ''); n=str(row.get('name') or '').strip()
+                    if c in codes and c not in out and n and n!=c: out[c]=n
+    return out
+
+
 def dashboard(db, now, at=None):
     """최근 30초 체결·호가 관찰. at 을 주면(장외) 그 시각까지의 마지막 30초를 보여준다."""
     if not enabled('RADAR_WS_ENABLED') or not live_allowed(db) or not strict(db,'public_web'): return []
@@ -88,7 +112,7 @@ def dashboard(db, now, at=None):
         for code,at,payload in db.execute(text("SELECT code,at,payload FROM radar_live_latest WHERE kind='estimate' AND at>=:since AND at<=:now AND code = ANY(:codes)"),{'since':now-timedelta(minutes=10),'now':now,'codes':list(grouped)}).all():
             e=parse_estimate(payload)
             if e: estimates[code]={**e,'at':at.isoformat()}
-    names=dict(db.execute(select(Stock.short_code,Stock.name).where(Stock.short_code.in_(list(grouped)),Stock.status=='listed')).all()) if grouped else {}
+    names=stock_names(db,list(grouped))
     result=[]
     for code,g in grouped.items():
         if 'trade' not in g or 'quote' not in g or abs((g['trade'][0]-g['quote'][0]).total_seconds())>10: continue
@@ -116,7 +140,7 @@ def alert(db, now):
         try:
             if live_allowed(db) and strict(db,'third_party') and strict(db,'public_web'):
                 tg=telegram.TelegramClient(settings)
-                try: tg.send_message(user.telegram_chat_id,'장중 관찰 신호 (매수 권유 아님)\n'+'\n'.join(f"{r['code']} 체결강도 {r['strength']:.1f}, 호가 불균형 {r['imbalance']:.2f}" for r in matches[:10]))
+                try: tg.send_message(user.telegram_chat_id,'장중 관찰 신호 (매수 권유 아님)\n'+'\n'.join(f"{(r.get('name')+' ') if r.get('name') else ''}{r['code']} 체결강도 {r['strength']:.1f}, 호가 불균형 {r['imbalance']:.2f}" for r in matches[:10]))
                 finally: tg._http.close()
                 status='sent'
         except Exception as e: log.warning('radar alert failed: %s',type(e).__name__)
