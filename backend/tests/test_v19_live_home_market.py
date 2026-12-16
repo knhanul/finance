@@ -62,16 +62,16 @@ def test_home_market_live_during_session(client, ldb):  # noqa: F811
     assert h["trade_date"] == D1.isoformat()  # 확정 분석일은 그대로 알려 준다
 
 
-def test_home_falls_back_when_snapshot_stale_or_preopen(client, ldb):  # noqa: F811
+def test_home_keeps_stale_snapshot_and_skips_preopen(client, ldb):  # noqa: F811
     _save_snapshot(ldb, _at(11, 2))
-    ldb.clock["now"] = _at(11, 30)  # 28분 전 스냅샷 → 확정 데이터
+    ldb.clock["now"] = _at(11, 30)  # 28분 전 스냅샷 → 확정으로 돌아가지 않고 지연 표시와 함께 그대로
     h = _home(client)
-    assert h["market_live"] is None
-    assert h["markets"]["KOSPI"]["metrics"]["trade_date"] == D1.isoformat()
-    assert "live" not in h["markets"]["KOSPI"]
+    assert h["market_live"]["label"] == "11:02 기준 장중 · 갱신 지연"
+    assert h["markets"]["KOSPI"]["metrics"]["trade_date"] == D2.isoformat()
     ldb.clock["now"] = _at(8, 50)
-    _save_snapshot(ldb, _at(8, 49))  # 장 시작 전(NXT 프리마켓) → 확정 데이터
-    assert _home(client)["market_live"] is None
+    _save_snapshot(ldb, _at(8, 49))  # 장 시작 전(NXT 프리마켓)이고 직전 거래일 스냅샷도 없음 → 확정 데이터
+    h = _home(client)
+    assert h["market_live"] is None and "live" not in h["markets"]["KOSPI"]
 
 
 def test_home_close_basis_after_market(client, ldb):  # noqa: F811
@@ -79,9 +79,12 @@ def test_home_close_basis_after_market(client, ldb):  # noqa: F811
     ldb.clock["now"] = _at(19, 0)
     h = _home(client)
     assert h["market_live"]["label"] == "장 마감 잠정" and h["market_live"]["state"] == "close"
-    # 마감 직전 스냅샷만 있으면 종가가 확정되지 않았으므로 확정 데이터
+    # 마감 직전 스냅샷에서 집계가 끊겼어도 확정(전날)으로 돌아가지 않고 마지막 집계를 보여 준다
     _save_snapshot(ldb, _at(15, 20))
-    assert _home(client)["market_live"] is None
+    assert _home(client)["market_live"]["label"] == "15:20 마지막 집계"
+    _save_snapshot(ldb, _at(15, 32))
+    ldb.clock["now"] = _at(15, 35)
+    assert _home(client)["market_live"]["label"] == "장 마감 집계 중"
     # 다음 날 아침(장 시작 전)에도 전날 마감 스냅샷을 쓴다(확정 시세는 오후에 들어옴)
     _save_snapshot(ldb, _at(15, 45))
     ldb.clock["now"] = _at(15, 45) + timedelta(hours=17)

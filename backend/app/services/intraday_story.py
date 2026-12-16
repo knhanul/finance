@@ -77,9 +77,10 @@ def _r(x: float | None, nd: int = 2) -> float | None:
     return None if x is None else round(float(x), nd)
 
 
-def load_snapshot(db: Session) -> tuple[dict[str, Any], datetime] | None:
+def load_snapshot(db: Session, sid: int = 1) -> tuple[dict[str, Any], datetime] | None:
+    """sid=1 최신 스냅샷, sid=2 직전 거래일 마지막 스냅샷(intraday_snapshot.PREV_ID)."""
     row = db.execute(select(IntradaySnapshot.payload, IntradaySnapshot.computed_at)
-                     .where(IntradaySnapshot.id == 1)).first()
+                     .where(IntradaySnapshot.id == sid)).first()
     return (row[0], row[1]) if row else None
 
 

@@ -8,7 +8,7 @@ import { AsOfNote, isBehind, useMarketSession } from "@/components/session";
 import { LIVE_NOTE, StoryBasis } from "@/components/story-basis";
 import { BlockedNote, Change, Empty, H2, PublicShell } from "@/components/public";
 import { TempBar } from "@/components/theme-charts";
-import { fmtAsOf, fmtPeriod, type Home, kstDate, type LeadersResp, type LiveLeadersResp, num, publicApi, type ThemesResp } from "@/lib/public";
+import { fmtAsOf, fmtPeriod, type Home, kstDate, type LeadersResp, type LiveLeadersResp, type LiveThemesResp, num, publicApi, type ThemesResp } from "@/lib/public";
 
 export default function HomePage() {
   const [data, setData] = useState<Home | null>(null);
@@ -16,12 +16,14 @@ export default function HomePage() {
   const [leaders, setLeaders] = useState<LeadersResp | null>(null);
   const [themes, setThemes] = useState<ThemesResp | null>(null);
   const [liveLeaders, setLiveLeaders] = useState<LiveLeadersResp | null>(null);
+  const [liveThemes, setLiveThemes] = useState<LiveThemesResp | null>(null);
   useEffect(() => {
     publicApi<Home>("/api/public/home").then(setData).catch((e) => setError(e.message));
     publicApi<LeadersResp>("/api/public/leaders?period=20").then(setLeaders).catch(() => setLeaders(null));
     publicApi<ThemesResp>("/api/public/themes").then(setThemes).catch(() => setThemes(null));
     // 장중·장 마감 직후에는 오늘 현재가로 다시 계산한 순위(없으면 확정 순위)
     publicApi<LiveLeadersResp>("/api/public/live/leaders?period=20").then(setLiveLeaders).catch(() => setLiveLeaders(null));
+    publicApi<LiveThemesResp>("/api/public/live/themes").then(setLiveThemes).catch(() => setLiveThemes(null));
   }, []);
   const session = useMarketSession();
   const lead = leaders && !leaders.blocked && leaders.available ? leaders : null;
@@ -30,6 +32,7 @@ export default function HomePage() {
   const showToday = !!session && !session.confirmed_is_current;
   const todayTitle = session?.phase === "open" ? "오늘 장중 시장 (토스 분봉)" : session?.current_trade_date === session?.today ? "오늘 장 마감 시장 (토스 분봉)" : "최근 거래일 시장 (토스 분봉)";
   const hot = themes && !themes.blocked && themes.available ? themes : null;
+  const liveHot = liveThemes && !liveThemes.blocked && liveThemes.available && liveThemes.hot.length > 0 ? liveThemes : null;
 
   return (
     <PublicShell active="/past">
@@ -140,8 +143,26 @@ export default function HomePage() {
           </section>
 
           <section>
-            <H2 aside={hot ? `${hot.trade_date} · 5거래일 기준` : undefined}>오늘의 인기 테마</H2>
-            {themes?.blocked ? <BlockedNote message={themes.message} datasets={themes.datasets} /> : !hot ? (
+            <H2 aside={liveHot ? `${liveHot.trade_date} ${liveHot.live.label} · ${liveHot.period}거래일 기준` : hot ? `${hot.trade_date} · 5거래일 기준` : undefined}>오늘의 인기 테마</H2>
+            {liveHot ? (
+              <>
+                <ol className="grid gap-x-8 sm:grid-cols-2 [&>*]:min-w-0">
+                  {liveHot.hot.slice(0, 6).map((t) => (
+                    <li key={t.id} className="flex items-center gap-3 border-b border-line/60 py-2 text-sm">
+                      <span className="w-5 font-semibold">{t.rank}</span>
+                      <Link href={`/themes/${t.slug}`} className="min-w-0 flex-1 truncate hover:underline">{t.name}
+                        <span className="ml-1 text-[11px] text-muted">{t.confirmed_rank ? `확정 ${t.confirmed_rank}위` : "확정 순위 밖"}</span></Link>
+                      <TempBar score={t.score} label={t.name} />
+                    </li>
+                  ))}
+                </ol>
+                <p className="mt-2 text-xs leading-5 text-muted">
+                  직전 확정 시세에 오늘 현재가를 이어 붙여 다시 계산한 잠정 순위입니다. 「확정 N위」는 {liveHot.confirmed_date} 확정 순위입니다.
+                  {liveHot.live.state === "intraday" && " 장중에는 오늘 거래대금이 아직 덜 쌓여 거래대금 증가 점수가 낮게 잡힐 수 있습니다."}
+                </p>
+                <p className="mt-3 text-right text-sm"><Link href="/themes" className="border-b border-ink">확정 테마 온도와 흐름 →</Link></p>
+              </>
+            ) : themes?.blocked ? <BlockedNote message={themes.message} datasets={themes.datasets} /> : !hot ? (
               <Empty>아직 계산된 테마 온도가 없습니다.</Empty>
             ) : (
               <>
@@ -161,7 +182,7 @@ export default function HomePage() {
           </section>
 
           <section>
-            <H2>환율과 금리</H2>
+            <H2 aside="지표마다 최신 수집일 기준">환율과 금리</H2>
             {data.macro.blocked ? (
               <BlockedNote message={data.macro.message} datasets={data.macro.datasets} />
             ) : Object.keys(data.macro.items).length === 0 ? (
@@ -187,6 +208,11 @@ export default function HomePage() {
                   ))}
                 </tbody>
               </table>
+            )}
+            {!data.macro.blocked && Object.keys(data.macro.items).length > 0 && (
+              <p className="mt-2 text-xs leading-5 text-muted">
+                한국은행 경제통계(ECOS)에서 수집된 가장 최근 값입니다. 환율·국고채 금리는 장중 실시간 값이 아니며, 기준금리는 금융통화위원회 결정 때만 바뀝니다.
+              </p>
             )}
           </section>
 

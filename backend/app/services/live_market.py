@@ -3,10 +3,11 @@
 공공데이터 확정 시세는 다음 영업일 오후에 들어오므로, 확정 분석만 보여 주면 홈이 하루 이상 늦다.
 여기서는 intraday 워커가 1분마다 저장하는 토스 1분봉 스냅샷(IntradaySnapshot)으로 같은 지표를 다시 계산한다.
 
-- 장중(09:00~15:30): 스냅샷이 10분 이내 것이면 "HH:MM 기준 장중"
-- 장 마감 뒤: 15:41 이후 계산된 스냅샷(정규장 종가 확정)이면 "장 마감 잠정"
-- 그 날의 확정 분석이 들어오면(MarketSummary·LeaderRun 날짜가 스냅샷 날짜 이상) 확정 데이터로 돌아간다.
-- 장 시작 전이나 스냅샷이 끊긴 경우에도 확정 데이터를 보여 준다.
+- 장중(09:00~15:30): "HH:MM 기준 장중"(스냅샷이 10분 넘게 갱신되지 않으면 " · 갱신 지연"을 붙여 그대로 보여 줌)
+- 장 마감 뒤: 15:41 이후 계산된 스냅샷(정규장 종가 확정)이면 "장 마감 잠정", 그 전이면 "장 마감 집계 중"
+- 다음 날 장 시작 전(NXT 프리마켓 포함): 직전 거래일 마지막 스냅샷(id=2)으로 "장 마감 잠정"을 계속 보여 준다.
+- 그 날의 확정 분석이 들어오면(MarketSummary·LeaderScore·ThemeScore 날짜가 스냅샷 날짜 이상) 확정으로 바꾼다.
+  즉 당일 잠정 → 다음 영업일 확정으로 한 방향으로만 바뀌고, 전날 확정으로 되돌아가지 않는다.
 
 정기 작업을 새로 만들지 않는다. 화면이 요청할 때 계산하고 프로세스 안에 잠시 보관한다(DB에 쓰지 않음).
 지수: 한국투자증권 당일 지수(kis.index_daily)가 스냅샷과 15분 안에 수집된 것일 때만 보여 주고,
@@ -36,6 +37,7 @@ from app.db.models import (
 )
 from app.services import intraday_story as live
 from app.services import leaders as leader_svc
+from app.services.intraday_snapshot import PREV_ID
 from app.services.market import MARKET_INDEX, STATE_LABELS, _r, detect_states, fmt_krw
 
 INDEX_FRESH = timedelta(minutes=15)  # 지수 수집 시각과 스냅샷 시각 차이가 이 안일 때만 지수를 보여 준다
@@ -57,9 +59,10 @@ def _confirmed_market_date(db: Session) -> date | None:
     return db.scalar(select(func.max(MarketSummary.trade_date)).where(MarketSummary.market != "ALL"))
 
 
-def live_basis(db: Session, now: datetime) -> dict[str, Any] | None:
-    """지금 홈에 장중·장 마감 잠정 수치를 쓸 수 있으면 스냅샷과 표시 정보를, 아니면 None."""
-    snap = live.load_snapshot(db)
+STALE_SUFFIX = " · 갱신 지연"
+
+
+def _basis_from(snap: tuple[dict[str, Any], datetime] | None, now: datetime) -> dict[str, Any] | None:
     if snap is None:
         return None
     payload, computed_at = snap
@@ -69,23 +72,36 @@ def live_basis(db: Session, now: datetime) -> dict[str, Any] | None:
         t = date.fromisoformat(payload["trade_date"])
     except ValueError:
         return None
-    now = now.astimezone(KST)
     computed = computed_at.astimezone(KST)
-    if now.date() == t and now.time() < live.REGULAR_OPEN:
+    closed = computed.date() > t or (computed.date() == t and computed.time() >= live.CLOSE_READY)
+    if t > now.date():
         return None
-    if now.date() == t and now.time() < live.REGULAR_CLOSE:
-        if now - computed > live.MAX_SNAPSHOT_AGE:
-            return None
+    if t == now.date() and now.time() < live.REGULAR_OPEN:
+        return None  # NXT 프리마켓 가격은 오늘 시장으로 보이지 않게 한다(직전 거래일 스냅샷을 쓴다)
+    if closed:
+        state, label = "close", "장 마감 잠정"
+    elif t == now.date() and now.time() < live.REGULAR_CLOSE:
         state = "intraday"
         label = live.basis_label(live.INTRADAY, payload.get("as_of")) or "장중"
+        if now - computed > live.MAX_SNAPSHOT_AGE:
+            label += STALE_SUFFIX
     else:
-        # 장 마감 뒤·휴장일: 정규장 종가가 확정된(15:41 이후) 그 날 스냅샷만 쓴다
-        if computed.date() != t or computed.time() < live.CLOSE_READY:
-            return None
+        # 정규장은 끝났지만 마감 가격 확정 전(15:30~15:41), 또는 그 날 집계가 중간에 끊긴 경우
         state = "close"
-        label = "장 마감 잠정"
+        fresh = t == now.date() and now - computed <= live.MAX_SNAPSHOT_AGE
+        label = "장 마감 집계 중" if fresh else f"{computed:%H:%M} 마지막 집계"
     return {"trade_date": t, "state": state, "label": label, "as_of": payload.get("as_of"),
             "computed_at": computed_at, "payload": payload}
+
+
+def live_basis(db: Session, now: datetime) -> dict[str, Any] | None:
+    """홈에 쓸 당일(또는 직전 거래일) 잠정 수치의 스냅샷과 표시 정보. 쓸 스냅샷이 없으면 None.
+
+    장 마감 뒤에도, 다음 날 장 시작 전에도 그 거래일의 마지막 스냅샷(마감 잠정)을 계속 쓴다.
+    확정 데이터로 바꾸는 판단(확정일 ≥ 스냅샷 거래일)은 부르는 쪽에서 한다.
+    """
+    now = now.astimezone(KST)
+    return _basis_from(live.load_snapshot(db, 1), now) or _basis_from(live.load_snapshot(db, PREV_ID), now)
 
 
 # ── 시장 기상도 ────────────────────────────────────────────────
@@ -157,12 +173,33 @@ def market_public(m: dict[str, Any], *, index_hidden: bool, basis: dict[str, Any
 # ── 현재 시장 주도주 ───────────────────────────────────────────
 _lock = threading.Lock()
 _data_cache: dict[tuple[date, int], leader_svc._Data] = {}
-_result_cache: dict[tuple[int, date], tuple[float, str, dict[str, Any]]] = {}
+_result_cache: dict[tuple[Any, ...], tuple[float, str, dict[str, Any]]] = {}
 
 
 def clear_cache() -> None:
     _data_cache.clear()
     _result_cache.clear()
+
+
+def _history(db: Session, confirmed: date, max_period: int) -> leader_svc._Data:
+    """확정 시세 이력(무거운 부분)은 확정일·기간별로 한 번만 읽는다. 확정일이 바뀌면 예전 것은 버린다."""
+    key = (confirmed, max_period)
+    if key not in _data_cache:
+        for k in [k for k in _data_cache if k[0] != confirmed]:
+            del _data_cache[k]
+        _data_cache[key] = leader_svc._Data(db, confirmed, max_period)
+    return _data_cache[key]
+
+
+def _remember(key: tuple[Any, ...], stamp: str, result: dict[str, Any]) -> None:
+    for k in [k for k in _result_cache if k[-1] != key[-1]]:
+        del _result_cache[k]  # 다른 거래일 결과는 버린다
+    _result_cache[key] = (_time.monotonic(), stamp, result)
+
+
+def _cap_est(db: Session, basis: dict[str, Any]) -> dict[str, float | None]:
+    mv = live.market_view(db, basis["payload"], include_index=False)["markets"]
+    return {m: v["breadth"]["cap_weighted_change_est"] for m, v in mv.items()}
 
 
 def _params(db: Session) -> dict[str, Any]:
@@ -232,7 +269,7 @@ def live_leaders(db: Session, basis: dict[str, Any], period: int = 20, limit: in
     gap = _open_days_between(db, confirmed, t)
     if len(gap) > 1:
         return None  # 확정 이력이 이틀 이상 비면 이어 붙이지 않는다
-    key = (period, confirmed)
+    key = (period, confirmed, t)
     with _lock:
         hit = _result_cache.get(key)
         stamp = basis["computed_at"].isoformat()
@@ -241,16 +278,11 @@ def live_leaders(db: Session, basis: dict[str, Any], period: int = 20, limit: in
         params = _params(db)
         if period not in params["periods"]:
             return None
-        dkey = (confirmed, period)
-        if dkey not in _data_cache:
-            _data_cache.clear()  # 확정일이 바뀌면 예전 이력은 버린다
-            _data_cache[dkey] = leader_svc._Data(db, confirmed, period)
-        data = _data_cache[dkey]
+        data = _history(db, confirmed, period)
         if not data.today:
             return None
-        mv = live.market_view(db, basis["payload"], include_index=False)["markets"]
-        cap_est = {m: v["breadth"]["cap_weighted_change_est"] for m, v in mv.items()}
-        rows, meta = leader_svc.compute_period(_with_today(db, data, basis, gap, cap_est), period, params)
+        rows, meta = leader_svc.compute_period(_with_today(db, data, basis, gap, _cap_est(db, basis)), period,
+                                               params)
         if meta.get("skipped"):
             return None
         ranked = sorted((x for x in rows if x["rank_all"] is not None), key=lambda x: x["rank_all"])[:limit]
@@ -277,5 +309,65 @@ def live_leaders(db: Session, basis: dict[str, Any], period: int = 20, limit: in
                   "top_n": params["top_n"], "benchmarks": benches,
                   "notes": LIVE_NOTES + [n.format(period=period) for n in LEADER_NOTES]
                   + ([GAP_NOTE] if gap else [])}
-        _result_cache[key] = (_time.monotonic(), stamp, result)
+        _remember(key, stamp, result)
+        return result
+
+
+# ── 오늘의 인기 테마 ───────────────────────────────────────────
+THEME_NOTES = [
+    "직전 확정 시세에 오늘 현재가를 이어 붙여 테마 온도(5거래일)를 같은 방식으로 다시 계산한 잠정 순위입니다"
+    "(저장하지 않음).",
+    "오늘 거래대금은 지금까지 분량이라 장중에는 거래대금 증가 점수가 낮게 잡힐 수 있습니다. "
+    "생애주기 표시는 확정 기준입니다.",
+]
+
+
+def live_themes(db: Session, basis: dict[str, Any], top: int = 12) -> dict[str, Any] | None:
+    """테마 온도 계산을 메모리에서 오늘 현재가로 한 번 더 돌린 결과(저장하지 않음). 못 하면 None."""
+    from app.db.models import Theme, ThemeScore
+    from app.services import theme_scores as theme_svc
+
+    confirmed = theme_svc.latest_score_date(db)
+    t: date = basis["trade_date"]
+    if confirmed is None or confirmed >= t:
+        return None
+    gap = _open_days_between(db, confirmed, t)
+    if len(gap) > 1:
+        return None
+    key = ("theme", confirmed, t)
+    with _lock:
+        hit = _result_cache.get(key)
+        stamp = basis["computed_at"].isoformat()
+        if hit and (hit[1] == stamp or _time.monotonic() - hit[0] < LEADERS_MIN_INTERVAL):
+            return hit[2]
+        v = db.scalar(select(AnalysisAlgorithmVersion).where(AnalysisAlgorithmVersion.kind == theme_svc.KIND,
+                                                             AnalysisAlgorithmVersion.active.is_(True)))
+        p = theme_svc.validate_params(v.params if v else theme_svc.DEFAULT_PARAMS)
+        _themes, members = theme_svc.theme_members(db)
+        data = _history(db, confirmed, -(-(p["period"] + p["tv_base_days"]) // 2) + 1)
+        if not data.today:
+            return None
+        raw = theme_svc.theme_metrics(_with_today(db, data, basis, gap, _cap_est(db, basis)), members, p)
+        scored = theme_svc.score_themes(raw, p)
+        ranked = sorted((tid for tid, s in scored.items() if s["score"] is not None),
+                        key=lambda tid: -scored[tid]["score"])[:top]
+        themes = {x.id: x for x in db.scalars(select(Theme).where(Theme.id.in_(ranked)))}
+        prev = {tid: (rank, state) for tid, rank, state in db.execute(
+            select(ThemeScore.theme_id, ThemeScore.rank, ThemeScore.lifecycle_state)
+            .where(ThemeScore.trade_date == confirmed, ThemeScore.theme_id.in_(ranked)))}
+        hot = []
+        for tid in ranked:
+            th, s, r = themes[tid], scored[tid], raw[tid]
+            rank, state = prev.get(tid, (None, th.lifecycle_state))
+            hot.append({"id": tid, "slug": th.slug, "name": th.name, "rank": s["rank"], "score": s["score"],
+                        "confirmed_rank": rank, "lifecycle": state,
+                        "lifecycle_label": theme_svc.LIFECYCLE_LABELS.get(state or ""),
+                        "return_pct": _r(r["rel_return"] * 100), "up_ratio": _r(r["up_ratio"], 3),
+                        "member_count": r["members_priced"]})
+        result = {"available": True, "live": {"state": basis["state"], "label": basis["label"],
+                                              "as_of": basis["as_of"]},
+                  "trade_date": t.isoformat(), "confirmed_date": confirmed.isoformat(), "period": p["period"],
+                  "gap_dates": [g.isoformat() for g in gap], "hot": hot,
+                  "notes": LIVE_NOTES + THEME_NOTES + ([GAP_NOTE] if gap else [])}
+        _remember(key, stamp, result)
         return result

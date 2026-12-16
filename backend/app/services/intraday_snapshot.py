@@ -232,13 +232,23 @@ def load_state(db: Session) -> dict | None:
     return db.scalar(select(IntradaySnapshot.state).where(IntradaySnapshot.id == 1))
 
 
+PREV_ID = 2  # 직전 거래일의 마지막 스냅샷(다음 날 장 시작 전에도 그 날 마감 잠정값을 보여 주려고 남긴다)
+SNAP_COLS = ("trade_date", "as_of", "computed_at", "elapsed_ms", "payload", "state", "last_error", "error_at")
+
+
 def save_snapshot(db: Session, result: dict[str, Any], now: datetime) -> None:
+    """최신 스냅샷(id=1)을 갱신한다. 거래일이 바뀌면 그 전 거래일의 마지막 스냅샷을 id=2 에 옮겨 둔다."""
     vals = {
         "trade_date": datetime.fromisoformat(result["trade_date"]).date(),
         "as_of": datetime.fromtimestamp(result["as_of_ts"], it.KST), "computed_at": now,
         "elapsed_ms": result["elapsed_ms"], "payload": result["payload"], "state": result["state"],
         "last_error": None, "error_at": None,
     }
+    old = db.get(IntradaySnapshot, 1)
+    if old is not None and old.trade_date != vals["trade_date"] and old.payload.get("rows"):
+        keep = {c: getattr(old, c) for c in SNAP_COLS}
+        db.execute(pg_insert(IntradaySnapshot).values(id=PREV_ID, **keep)
+                   .on_conflict_do_update(index_elements=["id"], set_=keep))
     stmt = pg_insert(IntradaySnapshot).values(id=1, **vals)
     db.execute(stmt.on_conflict_do_update(index_elements=["id"], set_=vals))
     db.commit()
@@ -258,11 +268,34 @@ def market_window(now: datetime) -> bool:
     return k.weekday() < 5 and (8, 0) <= (k.hour, k.minute) < (20, 10)
 
 
+def _summary_row(db: Session, sid: int):  # type: ignore[no-untyped-def]
+    return db.execute(select(IntradaySnapshot.payload, IntradaySnapshot.computed_at, IntradaySnapshot.elapsed_ms,
+                             IntradaySnapshot.last_error, IntradaySnapshot.error_at)
+                      .where(IntradaySnapshot.id == sid)).first()
+
+
 def read_summary(db: Session, now: datetime, limit: int = 30) -> dict[str, Any]:
-    """공개 API 용: 저장된 최신 스냅샷만 읽는다."""
-    row = db.execute(select(IntradaySnapshot.payload, IntradaySnapshot.computed_at, IntradaySnapshot.elapsed_ms,
-                            IntradaySnapshot.last_error, IntradaySnapshot.error_at)
-                     .where(IntradaySnapshot.id == 1)).first()
+    """공개 API 용: 저장된 최신 스냅샷만 읽는다.
+
+    정규장 시작 전(NXT 프리마켓 08:00~09:00)에는 오늘 스냅샷 대신 직전 거래일 마지막 스냅샷을 보여 준다.
+    프리마켓 가격으로 계산한 등락률이 '오늘 시장'처럼 보이지 않게 하고, 전날 마감 잠정값을 이어 보여 주려는 것.
+    """
+    row = _summary_row(db, 1)
+    k = now.astimezone(it.KST)
+    pre_open = row is not None and row[0].get("trade_date") == k.date().isoformat() and (k.hour, k.minute) < (9, 0)
+    if pre_open:
+        prev = _summary_row(db, PREV_ID)
+        if prev is not None:
+            p, c, e = prev[0], prev[1], prev[2]
+            out = {key: v for key, v in p.items()
+                   if key not in ("top_gainers", "top_losers", "top_volume", "ranked", "rows", "sector_stats")}
+            lim = max(1, min(int(limit), TOP_N))
+            out |= {"limit": lim, "top_gainers": p["top_gainers"][:lim], "top_losers": p["top_losers"][:lim],
+                    "top_volume": p["top_volume"][:lim], "computed_at": c.astimezone(it.KST).isoformat(
+                        timespec="seconds"), "age_seconds": max(0, int((now - c).total_seconds())), "stale": False,
+                    "elapsed_ms": e, "previous_day": True}
+            out["note"] += " 정규장 시작 전이라 직전 거래일 마감 잠정값을 보여 줍니다."
+            return out
     if row is None:
         return {"available": False, "note": "장중 요약을 아직 계산하지 못했습니다. 잠시 후 다시 확인해 주세요."}
     payload, computed_at, elapsed_ms, last_error, error_at = row

@@ -175,7 +175,7 @@ export type MarketPublic =
       live?: LiveBasis & { notes: string[] };
     };
 
-/** 장중·장 마감 잠정 기준(토스 1분봉 스냅샷). label: "11:02 기준 장중" | "장 마감 잠정" */
+/** 장중·장 마감 잠정 기준(토스 1분봉 스냅샷). label: "11:02 기준 장중"(· 갱신 지연) | "장 마감 집계 중" | "장 마감 잠정" | "15:20 마지막 집계" */
 export type LiveBasis = { state: "intraday" | "close"; label: string; as_of: string | null };
 
 export type LiveLeadersResp =
@@ -186,6 +186,16 @@ export type LiveLeadersResp =
       gap_dates: string[]; top_n: number; notes: string[];
       items: { code: string; name: string; market: string; rank_all: number; score: number | null; relative_pp: number | null;
         stock_return_pct: number | null; labels: string[]; confirmed_rank: number | null }[];
+    };
+
+export type LiveThemesResp =
+  | Blocked
+  | { blocked: false; available: false }
+  | {
+      blocked: false; available: true; live: LiveBasis; trade_date: string; confirmed_date: string; period: number;
+      gap_dates: string[]; notes: string[];
+      hot: { id: number; slug: string; name: string; rank: number; score: number | null; confirmed_rank: number | null;
+        lifecycle: string | null; lifecycle_label: string | null; return_pct: number | null; up_ratio: number | null; member_count: number }[];
     };
 
 export type MacroItem = { name: string; period: string; value: number; unit: string | null; prev_period?: string | null; prev_value?: number | null; change?: number | null };

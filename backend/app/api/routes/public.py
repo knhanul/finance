@@ -38,7 +38,7 @@ from app.services import live_market as live_mkt
 from app.services import theme_scores as theme_svc
 from app.services.business_reports import DS_DOCUMENT
 from app.services.flows import DS_FLOWS
-from app.services.market import DS_INDEX, DS_MACRO, DS_PRICES, STATE_LABELS
+from app.services.market import DS_INDEX, DS_MACRO, DS_PRICES, STATE_LABELS, macro_snapshot
 from app.services.naver_themes import DS_NAVER_THEMES
 
 router = APIRouter(prefix="/api/public", tags=["public"])
@@ -133,8 +133,14 @@ def _latest_summary_date(db: Session) -> date | None:
 def _macro_public(db: Session, d: date | None) -> dict[str, Any]:
     if blocked(db, [DS_MACRO], "public_web"):
         return _blocked([DS_MACRO])
-    row = db.get(MarketSummary, (d, "ALL")) if d else None
-    return {"blocked": False, "items": (row.metrics.get("macro") if row else None) or {}}
+    # 확정 시장 분석일이 아니라 지금까지 수집된 최신 값(지표마다 기준일 표시). 없으면 분석일 값
+    from app.core.timeutil import now_kst
+
+    items = macro_snapshot(db, now_kst().date())
+    if not items:
+        row = db.get(MarketSummary, (d, "ALL")) if d else None
+        items = (row.metrics.get("macro") if row else None) or {}
+    return {"blocked": False, "items": items}
 
 
 @router.get("/session")
@@ -355,6 +361,22 @@ def themes_public(db: Session = Depends(get_db)) -> dict:
     out |= {"blocked": False, "available": True, "labels": theme_svc.labels(),
             "stories": [_story_public(s) for s in _visible_stories(db, "theme-analysis", 3)]}
     return out
+
+
+@router.get("/live/themes")
+def live_themes_public(db: Session = Depends(get_db)) -> dict:
+    """오늘의 인기 테마의 장중 현재가 버전. 쓸 수 없으면 available=false(화면은 확정 순위를 보여 줌)."""
+    d = theme_svc.latest_score_date(db)
+    if d is None:
+        return {"blocked": False, "available": False}
+    hidden = blocked(db, _theme_datasets(db, d) or [DS_PRICES], "public_web")
+    if hidden:
+        return _blocked(hidden)
+    basis = _live_basis(db)
+    out = live_mkt.live_themes(db, basis) if basis else None
+    if out is None:
+        return {"blocked": False, "available": False}
+    return {"blocked": False} | out
 
 
 @router.get("/themes/{slug}")
